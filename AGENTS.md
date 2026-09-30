@@ -178,6 +178,30 @@ Fonts are registered from `assets/fonts/` and selected by pixel size through
 the `fonts` map (`6`, `8`, `10`, `16`, `20`). Rendering is intentionally
 pixelated: smoothing and antialiasing are disabled.
 
+## Deployment
+
+Development happens in LXC 108 (`~/projects/pixoo64-streamer`). A clone of this
+repository also sits on **the deployment host** (`root@your-host`) at
+`/root/pixoo64-streamer`, on `main`, authenticating through the SSH alias
+`github-pixoo64-streamer` (`/root/.ssh/github_deploy_pixoo64_streamer`, read-only
+deploy key) — GitHub allows a deploy key in only one repository, so each repo
+gets its own.
+
+```bash
+bash scripts/deploy.sh                                          # on the deployment host
+ssh lxc103 'bash /root/pixoo64-streamer/scripts/deploy.sh'      # from LXC 108
+```
+
+The project is **not finished and not registered in pm2**, so the deploy script
+only pulls and refreshes dependencies until a pm2 process named
+`pixoo64-streamer` exists; from then on it restarts and verifies it like the
+other services. Mind the `engines` requirement (Node >= 22.9): the deployment host still runs
+Node 20, so the modular version cannot start there until Node is upgraded.
+
+`/root/pixoo64-streamer/.env` (mode 600) is gitignored and must survive a deploy.
+The legacy version lives in the `pixoo64-streamer-legacy` repository and
+currently occupies port 5000 on the same host.
+
 ## Conventions
 
 - Keep pages self-contained. Page-specific values belong at the top of the page
