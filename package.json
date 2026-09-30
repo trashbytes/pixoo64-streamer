@@ -1,0 +1,33 @@
+{
+  "name": "pixoo64-streamer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Renders a 64x64 canvas and streams it to a Divoom Pixoo64 display, with a browser preview and Home Assistant data.",
+  "type": "module",
+  "main": "pixoo64.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env pixoo64.js"
+  },
+  "engines": {
+    "node": ">=22.9.0"
+  },
+  "dependencies": {
+    "@fastify/static": "^10.1.4",
+    "@fastify/websocket": "^11.3.1",
+    "canvas": "^3.2.3",
+    "fastify": "^5.12.5",
+    "glob": "^13.0.6",
+    "home-assistant-js-websocket": "^9.7.0",
+    "lowdb": "^7.0.1",
+    "omggif": "^1.0.10",
+    "pixoo-api": "^0.2.3",
+    "ws": "^8.21.3"
+  },
+  "overrides": {
+    "sharp": "^0.35.4",
+    "superagent": "^10.4.1"
+  },
+  "allowScripts": {
+    "canvas@3.2.3": true
+  }
+}

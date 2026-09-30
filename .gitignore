@@ -1,0 +1,12 @@
+# Local environment / secrets
+.env
+
+# Runtime state written by lowdb
+db.json
+.db.json.tmp
+
+# Dependencies
+node_modules/
+
+# Editor local-history snapshots (may contain old secrets)
+.history/
