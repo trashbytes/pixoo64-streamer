@@ -414,12 +414,29 @@ node scripts/capture.js --port 5010 --frames 5 --out tmp/frames
 ## Development and deployment
 
 - Development happens in **LXC 108** (`~/projects/pixoo64-streamer`).
-- Development must never disturb the running legacy version: the legacy app runs
-  as the pm2 process `pixoo64-streamer-legacy` on **the deployment host**
-  (`root@your-host`, port 5000). Do not ssh there, do not touch pm2, do not
-  bind port 5000.
-- Development and tests use `PIXOO_PREVIEW_PORT=5010` (dev) or an ephemeral port
-  (tests), and point `display.pixoo.host` at a mock or leave it empty, so the
-  real LED display is never driven by a development run.
-- The modular version is **not** deployed anywhere yet. `scripts/deploy.sh` is
-  kept for later; it must not be run as part of normal development.
+- Development must never drive the real LED panel: development runs and tests
+  use `PIXOO_PREVIEW_PORT=5010` (dev) or an ephemeral port (tests), and point
+  `display.pixoo.host` at a mock or leave it empty. Never bind port 5000 on
+  the deployment host.
+- The live service runs on **the deployment host** (`root@your-host`) on port 5000 as
+  the pm2 process `pixoo64-streamer`, from the clone in `/root/pixoo64-streamer`.
+  It is started as `pm2 start npm --name pixoo64-streamer -- start` (from that
+  directory), never as `pm2 start src/index.js`.
+- Two traps make that distinction matter, and both are invisible. pm2 does not
+  pass `--node-args` to the child process, so `node --env-file-if-exists=.env`
+  never runs and `.env` is not loaded; the app then exits with
+  `Invalid configuration: - PIXOO_HA_TOKEN is required`. And `src/index.js` only
+  calls `main()` when it is node's direct entry point, which pm2's fork mode
+  does not provide — pm2 then reports the process as `online` while nothing
+  listens and both log files stay empty. The npm route loads `.env` through the
+  `start` script in `package.json` and is the supported one.
+- Deploying a change: `bash scripts/deploy.sh` inside `/root/pixoo64-streamer`.
+  It does a fast-forward pull, runs `npm ci` only when the lockfile changed,
+  restarts pm2, then verifies `GET /`, the `/stream` handshake and the error log.
+  Code reaches the panel only this way.
+- The legacy `pixoo64-streamer-legacy` stays installed but stopped as the
+  rollback: `pm2 stop pixoo64-streamer && pm2 start pixoo64-streamer-legacy`.
+  Both want port 5000 and must never run at the same time; after any restart or
+  stop, exactly one process may listen on 5000 (`ss -ltn | grep -c ':5000'`).
+  `display.pixoo.online` in `GET /api/status` is what proves the panel is really
+  being driven — `pm2 list` saying `online` proves nothing.
