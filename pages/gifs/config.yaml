@@ -1,0 +1,5 @@
+order: 0
+framerate: 5
+background: true
+settings:
+  gifDuration: 60000

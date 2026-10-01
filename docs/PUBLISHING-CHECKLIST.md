@@ -48,9 +48,13 @@ delete them before publishing, or move them into a page that actually uses them.
 
 ## Secrets and history
 
-- [ ] **`db.json` and `config.yaml` are gitignored and must stay out of the
-      history.** Both are in `.gitignore` (along with `.env`). Before publishing,
-      verify that no secret ever landed in a commit:
+- [ ] **`db.json` and the repository-root `config.yaml` are gitignored and must
+      stay out of the history.** The root file is ignored by the `/config.yaml`
+      pattern in `.gitignore`, alongside `.env` and `db.json`. The page
+      configuration files (`pages/*/config.yaml`) are **not** ignored: they are
+      tracked and ship with the repository, because they carry the product's page
+      order, framerates and settings. Before publishing, verify that no secret
+      ever landed in a commit:
 
       ```bash
       git log --all -- config.yaml .env db.json

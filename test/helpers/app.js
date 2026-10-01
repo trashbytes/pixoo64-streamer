@@ -16,6 +16,12 @@ export async function bootApp(options = {}) {
   const ha = withHomeAssistant
     ? await startMockHa({ token: 'test-token' })
     : null;
+  // Entities the app should see on its very first snapshot. Seeded before the
+  // connection so `get_states` returns them and the first `onEntities` carries
+  // them, which is what a restart against a live Home Assistant looks like.
+  if (ha && options.entities) {
+    await ha.setEntities(options.entities);
+  }
   const pixoo = options.pixoo ? await startMockPixoo() : null;
 
   const tmpRoot = path.join(repoRoot, 'tmp');

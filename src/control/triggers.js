@@ -45,8 +45,13 @@ export function matchStateTrigger(trigger, entity, previous) {
     return value;
   }
 
+  // on: 'change' treats the first sighting of an entity as a baseline: the
+  // caller still stores the snapshot, but nothing fires until a later update
+  // actually moves the state or a timestamp. Without this a fresh start (or a
+  // reconnect) replays the entity's current value as if it had just changed.
+  if (!previous) return null;
+
   const changed =
-    !previous ||
     previous.state !== entity.state ||
     previous.last_changed !== entity.last_changed ||
     previous.last_updated !== entity.last_updated;

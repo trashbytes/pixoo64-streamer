@@ -1,0 +1,8 @@
+# Settings for this page. `enabled`, `order`, `framerate` and `background` are
+# read by the loader; `settings` is merged over the defaults in page.js.
+enabled: true
+order: 0
+framerate: 5
+background: true
+settings:
+  example_entity: sensor.example

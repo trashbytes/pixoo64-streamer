@@ -63,6 +63,48 @@ test('a Home Assistant state change switches the page', async (t) => {
   assert.equal(after.pages, 4);
 });
 
+// D2 regression: the knob is an event entity whose `event_type` attribute
+// keeps its last gesture. On a real restart that value is already present in
+// the first snapshot, and the old code replayed it as a change, moving the
+// page at every start and after every reconnect. The first sighting must be a
+// baseline instead.
+test('a matching event_type already present before boot does not fire a state trigger', async (t) => {
+  const app = await bootApp({
+    entities: {
+      'event.knob_1_pixoo_action': {
+        entity_id: 'event.knob_1_pixoo_action',
+        state: 'unknown',
+        attributes: { event_type: 'color_temperature_step_up' },
+        last_changed: '2026-01-01T00:00:01.000Z',
+        last_updated: '2026-01-01T00:00:01.000Z',
+      },
+    },
+    control: {
+      debounce: 0,
+      triggers: [
+        {
+          type: 'state',
+          entity: 'event.knob_1_pixoo_action',
+          attribute: 'event_type',
+          to: ['color_temperature_step_up'],
+          action: 'select',
+          page: -1,
+        },
+      ],
+    },
+  });
+  t.after(() => app.stop());
+
+  await waitFor(() => app.app.homeassistant.status().connected);
+  // Give the first snapshot time to be processed and a frame to run.
+  await new Promise((resolve) => setTimeout(resolve, 200));
+
+  const status = await statusOf(app.port);
+  assert.equal(status.activePage, 'gifs');
+  // The gifs page records a `select` action in its store; no action arrived.
+  assert.equal(app.app.state.db.data.pages?.gifs?.indicator, undefined);
+});
+
 test('a Home Assistant event switches the page', async (t) => {
   const app = await bootApp({
     control: {

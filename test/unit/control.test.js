@@ -42,7 +42,9 @@ test('state trigger matches a to list', async () => {
       { type: 'state', entity: 'sensor.knob', to: ['single', 'toggle'], action: 'select' },
     ],
   });
-  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'toggle') });
+  // The first sighting is a baseline; the match happens on the next change.
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'idle') });
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'toggle', 2) });
   assert.equal(state.action, 'select');
 });
 
@@ -77,6 +79,75 @@ test('on: any fires even when nothing changed', async () => {
   state.action = '';
   await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single') });
   assert.equal(state.action, 'select');
+});
+
+// The first sighting of an entity is a baseline with the default `on: change`:
+// a fresh start (or a reconnect) must not replay the current value as a change.
+test('on: change does not fire on the first sighting', async () => {
+  const { control, state } = setup({
+    triggers: [{ type: 'state', entity: 'sensor.knob', to: ['single'], action: 'select' }],
+  });
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single') });
+  assert.equal(state.action, '');
+});
+
+// ...but the snapshot is still stored, so the next real change matches.
+test('on: change fires on a real change after the baseline', async () => {
+  const { control, state } = setup({
+    triggers: [{ type: 'state', entity: 'sensor.knob', to: ['single'], action: 'select' }],
+  });
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'idle') });
+  assert.equal(state.action, '');
+
+  state.action = '';
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single', 2) });
+  assert.equal(state.action, 'select');
+});
+
+test('on: any fires on the first sighting', async () => {
+  const { control, state } = setup({
+    triggers: [
+      { type: 'state', entity: 'sensor.knob', to: ['single'], action: 'select', on: 'any' },
+    ],
+  });
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single') });
+  assert.equal(state.action, 'select');
+});
+
+// `from:` keeps its meaning with the baseline rule: the first sighting cannot
+// match a `from` because there is no previous value yet, and the change after
+// the baseline is compared against the stored one.
+test('from still matches a change after the baseline', async () => {
+  const { control, state } = setup({
+    triggers: [
+      { type: 'state', entity: 'sensor.knob', from: ['idle'], to: ['single'], action: 'select' },
+    ],
+  });
+  // First sighting: baseline, no fire even though `to` matches.
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single') });
+  assert.equal(state.action, '');
+
+  state.action = '';
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'idle', 2) });
+  assert.equal(state.action, '');
+
+  state.action = '';
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single', 3) });
+  assert.equal(state.action, 'select');
+});
+
+// A reconnect re-delivers the same snapshot. The stored baseline must survive
+// so the unchanged snapshot does not fire.
+test('on: change does not fire when a reconnect re-delivers the same snapshot', async () => {
+  const { control, state } = setup({
+    triggers: [{ type: 'state', entity: 'sensor.knob', to: ['single'], action: 'select' }],
+  });
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single') });
+  assert.equal(state.action, '');
+
+  state.action = '';
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single') });
+  assert.equal(state.action, '');
 });
 
 test('global debounce suppresses rapid repeats', async () => {
@@ -121,11 +192,14 @@ test('page shift moves and wraps the page index', async () => {
       { type: 'state', entity: 'sensor.knob', to: ['next'], action: 'switch', page: 1 },
     ],
   });
-  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'next') });
+  // Baseline first; the page only shifts on a real change.
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'idle') });
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'next', 2) });
   assert.equal(db.data.page, 1);
 
   db.data.page = 3;
-  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'next', 2) });
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'idle', 3) });
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'next', 4) });
   assert.equal(db.data.page, 0);
 });
 
@@ -190,10 +264,11 @@ test('attribute trigger fires on every update, including a repeated value', asyn
     ],
   });
 
+  // The first sighting is a baseline: `single` matches `to`, but nothing fires.
   await control.handleEntities({
     'event.knob_1_pixoo_action': eventEntity('event.knob_1_pixoo_action', 'single'),
   });
-  assert.equal(state.action, 'select');
+  assert.equal(state.action, '');
 
   state.action = '';
   await control.handleEntities({

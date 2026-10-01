@@ -1,0 +1,7 @@
+order: 1
+framerate: 5
+background: true
+settings:
+  time_source: homeassistant
+  date_entity: sensor.date
+  time_entity: sensor.time

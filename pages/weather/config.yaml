@@ -1,0 +1,12 @@
+order: 2
+framerate: 5
+background: true
+settings:
+  date_entity: sensor.date
+  time_entity: sensor.time
+  weather_entity: weather.home
+  forecast_entity: sensor.home_forecast
+  temp_outside_entity: sensor.outside_temperature
+  humidity_outside_entity: sensor.outside_humidity
+  temp_inside_entity: sensor.durchschnittstemperatur_eg
+  window_entity: binary_sensor.fenster_oder_tur_offen

@@ -1,0 +1,10 @@
+order: 3
+framerate: 5
+background: true
+settings:
+  temp_floor_0: sensor.durchschnittstemperatur_kg
+  humidity_floor_0: sensor.durchschnittsluftfeuchtigkeit_kg
+  temp_floor_1: sensor.durchschnittstemperatur_eg
+  humidity_floor_1: sensor.durchschnittsluftfeuchtigkeit_eg
+  temp_floor_2: sensor.durchschnittstemperatur_dg
+  humidity_floor_2: sensor.durchschnittsluftfeuchtigkeit_dg

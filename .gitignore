@@ -1,6 +1,6 @@
 # Local environment / secrets
 .env
-config.yaml
+/config.yaml
 
 # Runtime state written by lowdb
 db.json
