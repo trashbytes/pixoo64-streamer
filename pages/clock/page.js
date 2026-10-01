@@ -25,6 +25,14 @@ function drawHand(
   context.filter = 'none';
 }
 
+// Hours and minutes for the text faces. `readTime()` returns `time` as
+// HH:MM:SS, but a face that is a minute wide has no room for seconds - and with
+// the homeassistant time source they would always read :00, because sensor.time
+// has no seconds to begin with.
+function hhmm(hours, minutes) {
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
 export default definePage(import.meta.url, {
   // The shipped default (`time_source: system`) needs no Home Assistant, so this
   // page does not declare `requires: 'homeassistant'`. A user who sets
@@ -88,7 +96,7 @@ export default definePage(import.meta.url, {
         });
 
         renderText({
-          text: now.time,
+          text: hhmm(now.hours, now.minutes),
           x: resolution.x - 2,
           y: 2,
           align: 'right',

@@ -61,6 +61,32 @@ test('the clock renders with the system source', () => {
   assert.equal([...snapshot()].some((value) => value !== 0), true);
 });
 
+test('the date/time face shows no seconds', () => {
+  const settings = { time_source: 'system', timezone: 'Europe/Berlin' };
+  const renderAt = (instant) =>
+    withFrozenTime(instant, () => {
+      clear();
+      clock.render({
+        action: '',
+        entities: {},
+        settings,
+        assets: {},
+        store: fakeStore({ watchface: 0 }),
+      });
+      return snapshot();
+    });
+
+  // Two instants inside the same minute. readTime() returns `time` as HH:MM:SS,
+  // so a face that rendered it would differ here; without seconds the frames
+  // must be pixel-identical. With the homeassistant source those seconds would
+  // read :00 on every frame.
+  assertSameFrame(
+    renderAt('2024-06-15T10:34:05Z'),
+    renderAt('2024-06-15T10:34:50Z'),
+    'date/time face',
+  );
+});
+
 test('the analogue watch face ticks with a non-zero second hand', () => {
   const settings = { time_source: 'system', timezone: 'Europe/Berlin' };
   const renderAt = (instant) =>
