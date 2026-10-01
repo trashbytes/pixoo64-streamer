@@ -19,7 +19,17 @@ function readPageConfig(dir) {
   return parsed && typeof parsed === 'object' ? parsed : {};
 }
 
-export async function loadPages(root) {
+// Requirements a page may declare. A declared requirement names a capability
+// the loader must know about to decide whether the page can run. Anything
+// unknown is a typo and gets skipped with a warning so it stays visible.
+const KNOWN_REQUIREMENTS = ['homeassistant'];
+
+function requirementAvailable(requirement, availability) {
+  if (!KNOWN_REQUIREMENTS.includes(requirement)) return undefined;
+  return Boolean(availability?.[requirement]?.configured);
+}
+
+export async function loadPages(root, availability = {}) {
   const pages = [];
   if (!fs.existsSync(root)) {
     log.warn(`pages directory not found: ${root}`);
@@ -48,6 +58,21 @@ export async function loadPages(root) {
       const definition = module.default;
       if (!definition || typeof definition.render !== 'function') {
         throw new Error('page.js must default-export definePage(...) with render');
+      }
+
+      const requirement = definition.requires;
+      if (requirement) {
+        const available = requirementAvailable(requirement, availability);
+        if (available === undefined) {
+          log.warn(
+            `page "${name}" requires unknown "${requirement}", skipping`,
+          );
+          continue;
+        }
+        if (!available) {
+          log.info(`page "${name}" requires ${requirement}, skipping`);
+          continue;
+        }
       }
 
       const settings = { ...definition.defaults, ...(pageConfig.settings ?? {}) };

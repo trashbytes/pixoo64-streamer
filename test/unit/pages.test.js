@@ -8,14 +8,39 @@ import { loadPages } from '#pages/loader.js';
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const tmpRoot = path.join(repoRoot, 'tmp', 'unit-pages');
 
-function pageModule({ defaultSettings = {} } = {}) {
+function pageModule({ defaultSettings = {}, requires } = {}) {
   return [
     "import { definePage } from '#pages/page-kit.js';",
     `export default definePage(import.meta.url, {`,
+    ...(requires ? [`  requires: ${JSON.stringify(requires)},`] : []),
     `  defaults: ${JSON.stringify(defaultSettings)},`,
     `  render() {},`,
     `});`,
   ].join('\n');
+}
+
+// Capture console.log/warn/error for the duration of fn so the loader's
+// module-level logger can be observed.
+function captureLogs(fn) {
+  const lines = [];
+  const methods = ['log', 'warn', 'error'];
+  const saved = {};
+  for (const method of methods) {
+    saved[method] = console[method];
+    console[method] = (...args) => lines.push(args.join(' '));
+  }
+  return Promise.resolve()
+    .then(fn)
+    .then(
+      (value) => ({ value, lines }),
+      (error) => {
+        for (const method of methods) console[method] = saved[method];
+        throw error;
+      },
+    )
+    .finally(() => {
+      for (const method of methods) console[method] = saved[method];
+    });
 }
 
 function makeRoot(name) {
@@ -109,4 +134,50 @@ test('a broken page is reported and skipped, the rest still load', async () => {
     pages.map((p) => p.name),
     ['good'],
   );
+});
+
+test('a page requiring homeassistant is skipped when unconfigured', async () => {
+  const root = makeRoot('requires-off');
+  addPage(root, 'plain');
+  addPage(root, 'needy', { page: pageModule({ requires: 'homeassistant' }) });
+
+  const { value: pages, lines } = await captureLogs(() =>
+    loadPages(root, { homeassistant: { configured: false } }),
+  );
+  assert.deepEqual(
+    pages.map((p) => p.name),
+    ['plain'],
+  );
+  const skipLines = lines.filter((line) => line.includes('needy'));
+  assert.equal(skipLines.length, 1, 'exactly one log line per skipped page');
+  assert.ok(skipLines[0].includes('requires homeassistant, skipping'));
+});
+
+test('a page requiring homeassistant is present when configured', async () => {
+  const root = makeRoot('requires-on');
+  addPage(root, 'plain');
+  addPage(root, 'needy', { page: pageModule({ requires: 'homeassistant' }) });
+
+  const pages = await loadPages(root, { homeassistant: { configured: true } });
+  assert.deepEqual(
+    pages.map((p) => p.name),
+    ['needy', 'plain'],
+  );
+});
+
+test('an unknown requirement is skipped with a warning', async () => {
+  const root = makeRoot('requires-unknown');
+  addPage(root, 'plain');
+  addPage(root, 'typo', { page: pageModule({ requires: 'homeassitant' }) });
+
+  const { value: pages, lines } = await captureLogs(() =>
+    loadPages(root, { homeassistant: { configured: true } }),
+  );
+  assert.deepEqual(
+    pages.map((p) => p.name),
+    ['plain'],
+  );
+  const warnLines = lines.filter((line) => line.includes('typo'));
+  assert.equal(warnLines.length, 1);
+  assert.ok(warnLines[0].includes('unknown "homeassitant"'));
 });

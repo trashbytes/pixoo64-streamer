@@ -16,12 +16,32 @@ function matches(condition, entities) {
   return value === condition.equals;
 }
 
-export function createDisplay({ pixooConfig, resolution, active = [], state, log }) {
+export function createDisplay({
+  pixooConfig,
+  resolution,
+  active = [],
+  state,
+  log,
+  homeassistantConfigured = false,
+}) {
   const logger = log ?? createLogger('display');
   const driver = createPixooDriver(pixooConfig, resolution, { log: logger });
   let activeState = false;
+  let warnedNoHomeAssistant = false;
 
   function isActive(entities) {
+    // Without HA configured the conditions can never be evaluated. A silently
+    // dark display is the worst outcome, so treat it as active and warn once.
+    // A configured-but-disconnected HA keeps returning false (fail safe).
+    if (active.length > 0 && !homeassistantConfigured) {
+      if (!warnedNoHomeAssistant) {
+        warnedNoHomeAssistant = true;
+        logger.warn(
+          'display.active conditions cannot be evaluated without Home Assistant, treating the display as active',
+        );
+      }
+      return true;
+    }
     return active.every((condition) => matches(condition, entities));
   }
 

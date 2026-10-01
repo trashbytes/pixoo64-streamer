@@ -178,14 +178,23 @@ test('the token never appears in the error text', () => {
   });
 });
 
-test('a missing token is a validation error that never leaks a value', () => {
+test('a configured host without a token is a validation error', () => {
+  const file = writeConfig('host-no-token', 'homeassistant:\n  host: ha.local\n');
   withEnv({}, () => {
     try {
-      loadConfig({ file: path.join(tmpRoot, 'nope.yaml') });
+      loadConfig({ file });
       assert.fail('expected loadConfig to throw');
     } catch (error) {
       assert.ok(error.message.includes('PIXOO_HA_TOKEN'));
     }
+  });
+});
+
+test('no host and no token loads without Home Assistant', () => {
+  withEnv({}, () => {
+    const config = loadConfig({ file: path.join(tmpRoot, 'nope.yaml') });
+    assert.equal(config.homeassistant.host, '');
+    assert.equal(config.homeassistant.token, undefined);
   });
 });
 

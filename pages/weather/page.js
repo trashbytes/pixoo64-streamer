@@ -7,6 +7,8 @@ const DISPLAY_SWAP_MS = 10 * 1000;
 const FORECAST_COUNT = 4;
 
 export default definePage(import.meta.url, {
+  requires: 'homeassistant',
+
   defaults: {
     date_entity: 'sensor.date',
     time_entity: 'sensor.time',

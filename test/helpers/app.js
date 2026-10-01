@@ -12,7 +12,10 @@ import { startMockPixoo } from './mock-pixoo.js';
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export async function bootApp(options = {}) {
-  const ha = await startMockHa({ token: 'test-token' });
+  const withHomeAssistant = options.homeassistant !== false;
+  const ha = withHomeAssistant
+    ? await startMockHa({ token: 'test-token' })
+    : null;
   const pixoo = options.pixoo ? await startMockPixoo() : null;
 
   const tmpRoot = path.join(repoRoot, 'tmp');
@@ -24,8 +27,8 @@ export async function bootApp(options = {}) {
   const config = {
     homeassistant: {
       protocol: 'http',
-      host: ha.host,
-      port: ha.port,
+      host: ha ? ha.host : '',
+      port: ha ? ha.port : 8123,
       events: options.events ?? [],
     },
     display: {
@@ -50,7 +53,8 @@ export async function bootApp(options = {}) {
 
   const savedToken = process.env.PIXOO_HA_TOKEN;
   const savedState = process.env.PIXOO_STATE_FILE;
-  process.env.PIXOO_HA_TOKEN = 'test-token';
+  if (withHomeAssistant) process.env.PIXOO_HA_TOKEN = 'test-token';
+  else delete process.env.PIXOO_HA_TOKEN;
   process.env.PIXOO_STATE_FILE = stateFile;
 
   const loaded = loadConfig({ file: configFile });
@@ -74,7 +78,7 @@ export async function bootApp(options = {}) {
     port,
     async stop() {
       await app.stop();
-      await ha.close();
+      if (ha) await ha.close();
       if (pixoo) await pixoo.close();
       fs.rmSync(dir, { recursive: true, force: true });
     },

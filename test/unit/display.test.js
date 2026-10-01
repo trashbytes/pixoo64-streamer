@@ -15,7 +15,13 @@ function entity(state, attributes = {}) {
   return { entity_id: 'x', state, attributes };
 }
 
-function display({ active = [], entities = {}, pixoo = { host: '' } } = {}) {
+function display({
+  active = [],
+  entities = {},
+  pixoo = { host: '' },
+  homeassistantConfigured = true,
+  warnings = [],
+} = {}) {
   const state = { entities, action: '' };
   const instance = createDisplay({
     pixooConfig: {
@@ -27,9 +33,15 @@ function display({ active = [], entities = {}, pixoo = { host: '' } } = {}) {
     resolution,
     active,
     state,
-    log: { debug() {}, info() {}, warn() {}, error() {} },
+    homeassistantConfigured,
+    log: {
+      debug() {},
+      info() {},
+      warn: (...args) => warnings.push(args.join(' ')),
+      error() {},
+    },
   });
-  return { display: instance, state };
+  return { display: instance, state, warnings };
 }
 
 test('a matching condition makes the display active', () => {
@@ -100,6 +112,37 @@ test('every frame is published on the preview bus whether active or not', async 
   } finally {
     d.streamBus.removeListener('display', onFrame);
   }
+});
+
+test('non-empty active without Home Assistant is active and warns once', async () => {
+  const warnings = [];
+  const { display: d } = display({
+    active: [{ entity: 'sensor.mode', equals: 'on' }],
+    entities: {},
+    homeassistantConfigured: false,
+    warnings,
+  });
+
+  assert.equal(d.status().active, true);
+  assert.equal(warnings.filter((w) => w.includes('without Home Assistant')).length, 1);
+
+  await d.push(fakeImageData(1));
+  await d.push(fakeImageData(2));
+  assert.equal(d.status().active, true);
+  assert.equal(
+    warnings.filter((w) => w.includes('without Home Assistant')).length,
+    1,
+    'the warning must not repeat per frame',
+  );
+});
+
+test('non-empty active with HA configured but disconnected is inactive', () => {
+  const { display: d } = display({
+    active: [{ entity: 'sensor.mode', equals: 'on' }],
+    entities: {},
+    homeassistantConfigured: true,
+  });
+  assert.equal(d.status().active, false);
 });
 
 test('a driver without a host reports online: false', () => {

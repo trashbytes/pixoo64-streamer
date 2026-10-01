@@ -2,6 +2,8 @@ import { definePage } from '#pages/page-kit.js';
 import { resolution, drawBox, renderText } from '#core/canvas.js';
 
 export default definePage(import.meta.url, {
+  requires: 'homeassistant',
+
   defaults: {
     temp_floor_0: 'sensor.durchschnittstemperatur_kg',
     humidity_floor_0: 'sensor.durchschnittsluftfeuchtigkeit_kg',

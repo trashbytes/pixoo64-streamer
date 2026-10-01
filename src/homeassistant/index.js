@@ -98,7 +98,7 @@ export function createHomeAssistant({ config, state, onEntities, onEvent, log })
   }
 
   function status() {
-    return { connected, subscribedEvents: [...subscribed] };
+    return { configured: Boolean(host), connected, subscribedEvents: [...subscribed] };
   }
 
   function stop() {

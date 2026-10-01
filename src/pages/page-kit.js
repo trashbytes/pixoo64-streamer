@@ -6,6 +6,7 @@ export function definePage(metaUrl, definition) {
   return Object.freeze({
     metaUrl,
     defaults: definition.defaults ?? {},
+    requires: definition.requires ?? null,
     setup: definition.setup ?? null,
     render: definition.render ?? null,
   });

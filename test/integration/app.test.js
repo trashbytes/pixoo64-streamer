@@ -125,6 +125,21 @@ test('GET /health and GET /api/pages answer as documented', async (t) => {
   }
 });
 
+test('the app boots without Home Assistant and rotates only gifs', async (t) => {
+  const app = await bootApp({ homeassistant: false });
+  t.after(() => app.stop());
+
+  const health = await getJson(app.port, '/health');
+  assert.equal(health.status, 200);
+  assert.deepEqual(health.body, { status: 'ok' });
+
+  const status = await statusOf(app.port);
+  assert.equal(status.homeassistant.configured, false);
+  assert.equal(status.homeassistant.connected, false);
+  assert.equal(status.pages, 1);
+  assert.equal(status.activePage, 'gifs');
+});
+
 test('the mock Pixoo receives pixels matching the /stream frame', async (t) => {
   const app = await bootApp({ pixoo: true });
   t.after(() => app.stop());

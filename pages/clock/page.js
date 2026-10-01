@@ -25,6 +25,8 @@ function drawHand(
 }
 
 export default definePage(import.meta.url, {
+  requires: 'homeassistant',
+
   defaults: {
     date_entity: 'sensor.date',
     time_entity: 'sensor.time',

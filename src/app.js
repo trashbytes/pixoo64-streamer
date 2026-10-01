@@ -27,15 +27,36 @@ export async function createApp(config) {
     state,
     log: createLogger('background'),
   });
+  const homeassistantConfigured = Boolean(config.homeassistant.host);
+
   const display = createDisplay({
     pixooConfig: config.display.pixoo,
     resolution,
     active: config.display.active,
     state,
     log: createLogger('display'),
+    homeassistantConfigured,
   });
 
-  const pages = await loadPages(pagesDir);
+  const control = createControl({
+    config,
+    db: state.db,
+    state,
+    pageCount: () => pages.length,
+    log: createLogger('control'),
+  });
+
+  const homeassistant = createHomeAssistant({
+    config,
+    state,
+    onEntities: (entities) => control.handleEntities(entities),
+    onEvent: (event) => control.handleEvent(event),
+    log: createLogger('ha'),
+  });
+
+  const pages = await loadPages(pagesDir, {
+    homeassistant: { configured: homeassistantConfigured },
+  });
   for (const page of pages) {
     if (!page.definition.setup) continue;
     await page.definition.setup({
@@ -77,22 +98,6 @@ export async function createApp(config) {
     }
     state.action = action;
   }
-
-  const control = createControl({
-    config,
-    db: state.db,
-    state,
-    pageCount: () => pages.length,
-    log: createLogger('control'),
-  });
-
-  const homeassistant = createHomeAssistant({
-    config,
-    state,
-    onEntities: (entities) => control.handleEntities(entities),
-    onEvent: (event) => control.handleEvent(event),
-    log: createLogger('ha'),
-  });
 
   function drawBackground(page) {
     if (!page.background || backgrounds.count() === 0) return;
@@ -139,6 +144,10 @@ export async function createApp(config) {
           resolution,
           framerate: page.framerate,
           background: backgrounds,
+          homeassistant: {
+            configured: homeassistantConfigured,
+            connected: homeassistant.status().connected,
+          },
           log: createLogger(`page:${page.name}`),
         });
         // A page may be async; a rejection must not become an unhandled

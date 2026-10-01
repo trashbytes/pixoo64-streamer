@@ -4,12 +4,14 @@
 # Secrets live in .env, never here. Precedence is:
 #   PIXOO_* environment variable > config.yaml > built-in default.
 #
-# Every key below is optional: a missing file simply means "defaults". The
-# Home Assistant token is the only required value and is read from the
-# environment (PIXOO_HA_TOKEN).
+# Every key below is optional: a missing file simply means "defaults". The whole
+# `homeassistant` block is optional: leave `host` empty and the app runs without
+# Home Assistant, rendering only pages that do not require it. The token
+# (PIXOO_HA_TOKEN) is read from the environment and is only required when a host
+# is configured.
 
 # ---------------------------------------------------------------------------
-# Home Assistant connection.
+# Home Assistant connection (optional).
 # ---------------------------------------------------------------------------
 homeassistant:
   # Protocol, host (no scheme, no port) and port of your Home Assistant.

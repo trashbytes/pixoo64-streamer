@@ -195,6 +195,10 @@ export default definePage(import.meta.url, {
     time_entity: 'sensor.time',
   },
 
+  // Optional. 'homeassistant' makes the loader skip this page when no HA host
+  // is configured, instead of rendering a page that can never have data.
+  requires: 'homeassistant',
+
   // Optional, runs once at startup: load extra data, register backgrounds.
   async setup({ settings, assets, log, registerBackground }) {},
 
@@ -208,6 +212,7 @@ export default definePage(import.meta.url, {
     store,        // persistent, page-scoped: store.get(k, d), store.set(k, v)
     pager,        // positive modulo helper
     resolution,   // { x: 64, y: 64 }
+    homeassistant,// { configured, connected } — freshly evaluated per frame
     log,
   }) {},
 });
@@ -225,6 +230,10 @@ Rules:
   earlier, ties broken by directory name), `framerate` (default 5),
   `background` (default `true`), `settings` (free-form).
 - Use `#core/*`, `#pages/*`, `#config` subpath imports — never `../../src/...`.
+- A page that cannot work without Home Assistant declares
+  `requires: 'homeassistant'`; the loader then skips it when no host is
+  configured, with a single info log. A page that *can* work without HA must
+  still handle the no-data states explicitly instead of rendering `NaN`.
 
 ### Background GIFs
 
@@ -232,6 +241,45 @@ The render loop draws the active background GIF behind every page that has
 `background: true`. Backgrounds are registered by a page, not by the core: the
 `gifs` page registers every GIF in `pages/gifs/assets/backgrounds/` and owns the
 autoplay/selection state. If no page registers a background, nothing is drawn.
+
+## Optional Home Assistant
+
+Home Assistant is an optional integration, not a requirement. The app must run,
+render and serve the preview with no HA configured at all.
+
+- The module boundary is `src/homeassistant/` (config in, `onEntities`/`onEvent`
+  out). It is inert when `homeassistant.host` is empty, and nothing outside that
+  directory may import the HA client library.
+- `homeassistant.token` (env `PIXOO_HA_TOKEN`) is validated **only** when a host
+  is configured. Without a host the app starts without a token.
+- `status()` reports `configured` next to `connected`, so pages and the display
+  gate can tell "not configured" from "configured but down".
+- Pages that cannot work without HA declare it: `requires: 'homeassistant'` in
+  `definePage()`. The loader skips them when no host is configured, with one
+  info log — they never enter the rotation.
+- Pages that can work without HA must degrade visibly: never render `NaN`, never
+  look up `assets['undefined.png']`. Three states are distinguished — not
+  configured, configured but disconnected, and entity missing. The last one
+  names the entity, because a typo'd entity id must not look like "HA is off".
+- The render context carries `homeassistant: { configured, connected }`.
+
+### Time source
+
+Wall-clock time is a page setting, not a hard dependency on HA:
+
+```yaml
+# pages/clock/config.yaml
+settings:
+  time_source: system          # system | homeassistant
+  timezone: Europe/Berlin      # used by time_source: system
+  time_entity: sensor.time     # used by time_source: homeassistant
+  date_entity: sensor.date
+```
+
+`src/core/time.js` is the single place that reads wall-clock time; both the
+clock page and the display schedule use it. It must honour `timezone` rather
+than the container's `TZ`. `time_source: system` also supplies seconds, so the
+analogue watch face ticks.
 
 ## Display
 
@@ -241,6 +289,21 @@ autoplay/selection state. If no page registers a background, nothing is drawn.
 - The frame is pushed to the Pixoo only when the device is online **and** every
   condition in `display.active` matches the current entities (empty list =
   always active). This replaces the old hard-coded brightness check.
+- `display.schedule` is a second, optional gate: the display is driven only
+  inside `from`/`to` (`HH:MM`, `timezone` respected). A window whose `from` is
+  later than its `to` wraps over midnight; `from` is inclusive, `to` exclusive.
+  The two gates are ANDed and each may be omitted.
+- Without HA configured, `display.active` conditions can never be evaluated:
+  treat the display as active and log one warning, because a silently dark
+  display is the worst outcome. A configured-but-not-yet-connected HA keeps it
+  inactive (fail safe); a connection lost while running keeps the last known
+  entity values, so the display does not flicker off.
+- `display.rotation` advances the page on a timer: `interval` (ms, 0 = off), an
+  optional `durations` map per page name and an optional `only` allowlist. It
+  must use the same page-advance path as the `next_page` action, and **any
+  manual page change resets the timer** — otherwise a knob press is undone
+  seconds later. The gifs page rotates its background every `gifDuration`
+  independently; document that interaction.
 - Driver failures must never crash the render loop: mark the device offline and
   retry after `display.pixoo.reconnectDelay`.
 

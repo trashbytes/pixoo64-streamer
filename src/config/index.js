@@ -237,8 +237,10 @@ export function loadConfig({ file, envToken } = {}) {
 
   const problems = validate(config);
 
+  // The token is only meaningful with a host: without one the app runs
+  // preview-only and must start with no token at all.
   const token = envToken ?? process.env.PIXOO_HA_TOKEN;
-  if (!token) {
+  if (config.homeassistant.host && !token) {
     problems.push(
       'PIXOO_HA_TOKEN is required (Home Assistant long-lived access token)',
     );
