@@ -140,8 +140,10 @@ documented in depth in `docs/control.md`.
          action: next_page
    ```
 
-The full trigger reference, including `to`/`from` matching, `on: change` versus
-`on: any`, debouncing and the `page` shift, is in `docs/control.md`.
+The full trigger reference, including `to`/`from` matching, the `attribute` key
+for matching an entity attribute (such as an event entity's `event_type`)
+instead of its state, `on: change` versus `on: any`, debouncing and the `page`
+shift, is in `docs/control.md`.
 
 ## Writing a page
 

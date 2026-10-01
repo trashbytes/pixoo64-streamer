@@ -38,8 +38,9 @@ Fires when a Home Assistant entity is updated. Fields:
 | --- | --- | --- | --- |
 | `type` | `"state"` | yes | Selects the state trigger. |
 | `entity` | `string` | yes | The `entity_id` to watch. |
-| `to` | `string \| string[]` | no | Match the entity's new state. Omitted matches any. |
-| `from` | `string \| string[]` | no | Match the entity's previous state. Omitted matches any. |
+| `attribute` | `string` | no | Match against this attribute instead of the state. |
+| `to` | `string \| string[]` | no | Match the entity's new value. Omitted matches any. |
+| `from` | `string \| string[]` | no | Match the entity's previous value. Omitted matches any. |
 | `on` | `"change" \| "any"` | no | When to fire. Default `"change"`. |
 | `debounce` | `number` | no | Per-trigger debounce in ms; overrides `control.debounce`. |
 | `action` | `string` | yes | The action to dispatch (or a global action). |
@@ -47,6 +48,22 @@ Fires when a Home Assistant entity is updated. Fields:
 
 `to` and `from` accept a single value or a list. A list matches when the value is
 in the list.
+
+With no `attribute`, `to`/`from` compare against `entity.state`. With
+`attribute`, they compare against `entity.attributes[attribute]` instead. This is
+needed for **event entities**: a modern ZHA/Z-Wave knob exposes the pressed
+gesture in the `event_type` attribute while its actual state stays `unknown` (or
+becomes a timestamp). A trigger without `attribute` would never see the gesture,
+because the state is never the action. A missing or undefined attribute simply
+never matches — it does not throw:
+
+```yaml
+- type: state
+  entity: event.knob_1_pixoo_action
+  attribute: event_type      # single, double, hold, rotate_left, ...
+  to: [single, toggle]
+  action: select
+```
 
 ### `type: event`
 
@@ -90,9 +107,10 @@ an already-matching update is allowed to fire.
 
 ### `from`
 
-`from` compares against the entity's **previous** state, as it was on the
-preceding update. On the very first update for an entity there is no previous
-state, so a trigger that specifies `from` does not fire until the entity has been
+`from` compares against the entity's **previous** value, as it was on the
+preceding update — the previous state, or the previous attribute value when
+`attribute` is set. On the very first update for an entity there is no previous
+value, so a trigger that specifies `from` does not fire until the entity has been
 seen at least once with a different starting value. Use `from: [idle]` to fire
 only on transitions out of `idle`.
 
@@ -167,37 +185,57 @@ subscription problems are logged.
 
 ## Worked examples
 
-### 1. A rotary knob on a sensor
+### 1. A rotary knob on an event entity
 
-The author's knob exposes its gestures as states on
-`sensor.knob_1_pixoo_action`. Map each gesture to the action the pages expect:
+The author's knob publishes its gesture in the `event_type` attribute of
+`event.knob_1_pixoo_action`; its state is `unknown`. Match the attribute:
 
 ```yaml
 control:
   debounce: 1000
   triggers:
     - type: state
-      entity: sensor.knob_1_pixoo_action
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
       to: [single, toggle]
       action: select
     - type: state
-      entity: sensor.knob_1_pixoo_action
-      to: [rotate_right, brightness_step_up]
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
+      to: [rotate_right]
       action: right
     - type: state
-      entity: sensor.knob_1_pixoo_action
-      to: [rotate_left, brightness_step_down]
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
+      to: [rotate_left]
       action: left
     - type: state
-      entity: sensor.knob_1_pixoo_action
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
       to: [color_temperature_step_up]
       action: switch
       page: -1
     - type: state
-      entity: sensor.knob_1_pixoo_action
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
       to: [color_temperature_step_down]
       action: switch
       page: 1
+    - type: state
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
+      to: [double, hold]
+      action: next_page
+```
+
+The legacy shape — a `sensor.knob_1_pixoo_action` whose **state** is the gesture
+and which has no attributes — is mapped the same way but without `attribute`:
+
+```yaml
+- type: state
+  entity: sensor.knob_1_pixoo_action
+  to: [single, toggle]
+  action: select
 ```
 
 A knob sensor that edges forward through the same value and does not refresh its

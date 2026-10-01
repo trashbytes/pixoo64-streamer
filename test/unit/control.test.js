@@ -20,14 +20,20 @@ function setup({ triggers, debounce = 0, pageCount = 4, page = 0 } = {}) {
   return { control, db, state, writes };
 }
 
-function entity(id, value, ts = 1) {
+function entity(id, value, ts = 1, attributes = {}) {
   return {
     entity_id: id,
     state: value,
-    attributes: {},
+    attributes,
     last_changed: `2026-01-01T00:00:0${ts}.000Z`,
     last_updated: `2026-01-01T00:00:0${ts}.000Z`,
   };
+}
+
+// A modern ZHA event entity: its state stays `unknown`; the pressed action
+// lives in `attributes.event_type`.
+function eventEntity(id, eventType, ts = 1) {
+  return entity(id, 'unknown', ts, { event_type: eventType });
 }
 
 test('state trigger matches a to list', async () => {
@@ -162,6 +168,112 @@ test('right and left are handed to the page and do not move the page', async () 
   await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'left', 2) });
   assert.equal(state.action, 'left');
   assert.equal(db.data.page, 0);
+});
+
+test('attribute trigger fires on every update, including a repeated value', async () => {
+  const { control, state } = setup({
+    triggers: [
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        to: ['single'],
+        action: 'select',
+      },
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        to: ['rotate_right'],
+        action: 'right',
+      },
+    ],
+  });
+
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity('event.knob_1_pixoo_action', 'single'),
+  });
+  assert.equal(state.action, 'select');
+
+  state.action = '';
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity('event.knob_1_pixoo_action', 'rotate_right', 2),
+  });
+  assert.equal(state.action, 'right');
+
+  // The attribute returns to `single`; last_updated moves, so it fires again.
+  state.action = '';
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity('event.knob_1_pixoo_action', 'single', 3),
+  });
+  assert.equal(state.action, 'select');
+});
+
+test('attribute value outside the to list does not fire', async () => {
+  const { control, state } = setup({
+    triggers: [
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        to: ['single'],
+        action: 'select',
+      },
+    ],
+  });
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity('event.knob_1_pixoo_action', 'hold'),
+  });
+  assert.equal(state.action, '');
+});
+
+test('from compares against the previous attribute value', async () => {
+  const { control, state } = setup({
+    triggers: [
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        from: ['single'],
+        to: ['rotate_right'],
+        action: 'right',
+      },
+    ],
+  });
+
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity('event.knob_1_pixoo_action', 'rotate_right'),
+  });
+  assert.equal(state.action, '');
+
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity('event.knob_1_pixoo_action', 'single', 2),
+  });
+  assert.equal(state.action, '');
+
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity('event.knob_1_pixoo_action', 'rotate_right', 3),
+  });
+  assert.equal(state.action, 'right');
+});
+
+test('a missing attribute does not fire and does not throw', async () => {
+  const { control, state } = setup({
+    triggers: [
+      {
+        type: 'state',
+        entity: 'sensor.knob',
+        attribute: 'event_type',
+        to: ['single'],
+        action: 'select',
+      },
+    ],
+  });
+
+  await assert.doesNotReject(
+    control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single') }),
+  );
+  assert.equal(state.action, '');
 });
 
 test('event trigger with and without a data match', async () => {

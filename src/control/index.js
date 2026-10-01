@@ -40,6 +40,7 @@ export function createControl({ config, db, state, pageCount, log }) {
       if (!snapshot.has(trigger.entity)) {
         snapshot.set(trigger.entity, {
           state: entity.state,
+          attributes: { ...(entity.attributes ?? {}) },
           last_changed: entity.last_changed,
           last_updated: entity.last_updated,
         });

@@ -140,6 +140,7 @@ control:
     # (1) entity state change
     - type: state
       entity: sensor.knob_1_pixoo_action
+      attribute: event_type # optional: match this attribute instead of state
       to: [single, toggle]  # string or list; omit to match any value
       from: [idle]          # optional
       action: select
@@ -153,6 +154,10 @@ control:
       action: next_page
 ```
 
+- `attribute` (optional) compares `to`/`from` against `entity.attributes[attribute]`
+  instead of `entity.state`. A missing attribute never matches. Needed for
+  `event.*` entities, whose state is `unknown` and whose action lives in
+  `event_type`.
 - `on: change` (default) fires when the entity's state **or** its
   `last_changed` / `last_updated` timestamp changes. `on: any` re-evaluates the
   trigger on every Home Assistant update (legacy behaviour; needed for sensors

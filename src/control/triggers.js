@@ -11,23 +11,38 @@ function matchesValue(list, value) {
   return list.includes(value);
 }
 
+// The value a state trigger matches against. With no `attribute` that is the
+// entity state; with one it is the named attribute. A missing attribute value
+// (undefined) never matches, so callers can treat undefined as "no value".
+function currentValue(trigger, entity) {
+  if (trigger.attribute) return entity.attributes?.[trigger.attribute];
+  return entity.state;
+}
+
+function previousValue(trigger, previous) {
+  if (trigger.attribute) return previous?.attributes?.[trigger.attribute];
+  return previous?.state;
+}
+
 // State triggers fire on a state change. With on: 'change' (default) the
 // entity's state or its last_changed/last_updated timestamp must have moved
 // since the previous update. on: 'any' fires on every update.
 export function matchStateTrigger(trigger, entity, previous) {
   if (!entity) return null;
 
+  const value = currentValue(trigger, entity);
+  if (value === undefined) return null;
+
   const to = toList(trigger.to);
-  if (!matchesValue(to, entity.state)) return null;
+  if (!matchesValue(to, value)) return null;
 
   const from = toList(trigger.from);
   if (from !== null) {
-    const previousValue = previous?.state;
-    if (!matchesValue(from, previousValue)) return null;
+    if (!matchesValue(from, previousValue(trigger, previous))) return null;
   }
 
   if ((trigger.on ?? 'change') === 'any') {
-    return entity.state;
+    return value;
   }
 
   const changed =
@@ -35,7 +50,7 @@ export function matchStateTrigger(trigger, entity, previous) {
     previous.state !== entity.state ||
     previous.last_changed !== entity.last_changed ||
     previous.last_updated !== entity.last_updated;
-  return changed ? entity.state : null;
+  return changed ? value : null;
 }
 
 function isSubset(data, expected) {

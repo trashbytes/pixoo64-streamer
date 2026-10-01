@@ -77,28 +77,52 @@ control:
     # A rotary knob / dimmer. `to` accepts a string or a list; `from` is
     # optional. `on: change` (default) fires when the state or its timestamps
     # change; `on: any` re-evaluates on every update.
+    #
+    # The modern ZHA knob exposes the pressed gesture in the `event_type`
+    # attribute of an `event` entity; its state is `unknown`. `attribute` makes
+    # `to`/`from` compare against that attribute instead of the state. Its
+    # `event_types` are: toggle, brightness_step, color_temperature_step_up,
+    # color_temperature_step_down, saturation_move, hue_move, hue_stop, single,
+    # double, hold, rotate_left, rotate_right.
     - type: state
-      entity: sensor.knob_1_pixoo_action
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
       to: [single, toggle]
       action: select
     - type: state
-      entity: sensor.knob_1_pixoo_action
-      to: [rotate_right, brightness_step_up]
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
+      to: [rotate_right]
       action: right
     - type: state
-      entity: sensor.knob_1_pixoo_action
-      to: [rotate_left, brightness_step_down]
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
+      to: [rotate_left]
       action: left
     - type: state
-      entity: sensor.knob_1_pixoo_action
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
       to: [color_temperature_step_up]
       action: switch
       page: -1
     - type: state
-      entity: sensor.knob_1_pixoo_action
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
       to: [color_temperature_step_down]
       action: switch
       page: 1
+    - type: state
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
+      to: [double, hold]
+      action: next_page
+
+    # The legacy `sensor.knob_1_pixoo_action` form: its state is the gesture and
+    # it has no attributes, so no `attribute` key is used.
+    # - type: state
+    #   entity: sensor.knob_1_pixoo_action
+    #   to: [single, toggle]
+    #   action: select
 
     # -----------------------------------------------------------------------
     # Event triggers (commented examples).
