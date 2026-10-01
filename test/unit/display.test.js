@@ -19,8 +19,10 @@ function display({
   active = [],
   entities = {},
   pixoo = { host: '' },
+  schedule = null,
   homeassistantConfigured = true,
   warnings = [],
+  now = () => Date.now(),
 } = {}) {
   const state = { entities, action: '' };
   const instance = createDisplay({
@@ -32,8 +34,10 @@ function display({
     },
     resolution,
     active,
+    schedule,
     state,
     homeassistantConfigured,
+    now,
     log: {
       debug() {},
       info() {},
@@ -163,4 +167,130 @@ test('a driver without a host reports online: false', () => {
   } finally {
     driver.stop();
   }
+});
+
+const SCHEDULE = { from: '07:00', to: '23:00', timezone: 'UTC' };
+const INSIDE = new Date('2024-06-15T12:00:00Z').getTime();
+const OUTSIDE = new Date('2024-06-15T23:30:00Z').getTime();
+
+test('a schedule window is ANDed with the active conditions', () => {
+  const inside = display({ schedule: SCHEDULE, now: () => INSIDE });
+  assert.equal(inside.display.status().active, true);
+
+  const outside = display({ schedule: SCHEDULE, now: () => OUTSIDE });
+  assert.equal(outside.display.status().active, false);
+});
+
+test('both gates must hold: outside the window a matching condition is inactive', () => {
+  const { display: d } = display({
+    active: [{ entity: 'sensor.mode', equals: 'on' }],
+    entities: { 'sensor.mode': entity('on') },
+    schedule: SCHEDULE,
+    now: () => OUTSIDE,
+  });
+  assert.equal(d.status().active, false);
+});
+
+test('the schedule result is cached within the same minute', () => {
+  // Count how often the window is actually evaluated by observing property
+  // access on the schedule object.
+  let evaluations = 0;
+  const counted = {
+    timezone: 'UTC',
+    get from() {
+      evaluations++;
+      return '07:00';
+    },
+    get to() {
+      return '23:00';
+    },
+  };
+
+  const { display: d } = display({
+    schedule: counted,
+    now: () => INSIDE,
+  });
+
+  d.status();
+  d.status();
+  d.status();
+  assert.equal(evaluations, 1, 'the window must be evaluated once per minute');
+});
+
+test('the schedule cache recomputes when the minute changes', () => {
+  let current = OUTSIDE;
+  const { display: d } = display({
+    schedule: SCHEDULE,
+    now: () => current,
+  });
+
+  assert.equal(d.status().active, false);
+  current = INSIDE;
+  assert.equal(d.status().active, true);
+});
+
+test('status reason explains a schedule-dark display', () => {
+  const { display: d } = display({ schedule: SCHEDULE, now: () => OUTSIDE });
+  const status = d.status();
+  assert.equal(status.active, false);
+  assert.equal(status.reason, 'schedule');
+});
+
+test('status reason is ha-conditions when a condition fails', () => {
+  const { display: d } = display({
+    active: [{ entity: 'sensor.mode', equals: 'on' }],
+    entities: { 'sensor.mode': entity('off') },
+  });
+  assert.equal(d.status().reason, 'ha-conditions');
+});
+
+test('status reason is no-homeassistant when conditions cannot be evaluated', () => {
+  const { display: d } = display({
+    active: [{ entity: 'sensor.mode', equals: 'on' }],
+    entities: {},
+    homeassistantConfigured: false,
+  });
+  assert.equal(d.status().reason, 'no-homeassistant');
+});
+
+test('status reason is no-pixoo when only the device is missing', () => {
+  const { display: d } = display({ schedule: SCHEDULE, now: () => INSIDE });
+  assert.equal(d.status().reason, 'no-pixoo');
+});
+
+test('a schedule alone with no Home Assistant does not warn', () => {
+  const warnings = [];
+  const { display: d } = display({
+    schedule: SCHEDULE,
+    now: () => INSIDE,
+    homeassistantConfigured: false,
+    warnings,
+  });
+  assert.equal(d.status().active, true);
+  assert.equal(warnings.filter((w) => w.includes('without Home Assistant')).length, 0);
+});
+
+test('both a schedule and active conditions without HA warns and the schedule decides', () => {
+  const warnings = [];
+  const { display: d } = display({
+    active: [{ entity: 'sensor.mode', equals: 'on' }],
+    entities: {},
+    schedule: SCHEDULE,
+    now: () => OUTSIDE,
+    homeassistantConfigured: false,
+    warnings,
+  });
+  const status = d.status();
+  assert.equal(status.active, false);
+  assert.equal(status.reason, 'no-homeassistant');
+  assert.equal(
+    warnings.filter((w) => w.includes('without Home Assistant')).length,
+    1,
+  );
+});
+
+test('an empty active list without a schedule is always active', () => {
+  const { display: d } = display({ active: [], entities: {} });
+  const status = d.status();
+  assert.equal(status.active, true);
 });

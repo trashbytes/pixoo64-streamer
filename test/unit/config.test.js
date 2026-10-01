@@ -198,6 +198,65 @@ test('no host and no token loads without Home Assistant', () => {
   });
 });
 
+test('an omitted display.schedule is fine and defaults to null', () => {
+  const file = writeConfig('no-schedule', 'display:\n  active: []\n');
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    const config = loadConfig({ file });
+    assert.equal(config.display.schedule, null);
+  });
+});
+
+test('a valid display.schedule is parsed', () => {
+  const file = writeConfig(
+    'schedule-ok',
+    [
+      'display:',
+      '  schedule:',
+      "    from: '07:00'",
+      "    to: '23:00'",
+      '    timezone: Europe/Berlin',
+    ].join('\n'),
+  );
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    const config = loadConfig({ file });
+    assert.deepEqual(config.display.schedule, {
+      from: '07:00',
+      to: '23:00',
+      timezone: 'Europe/Berlin',
+    });
+  });
+});
+
+test('a malformed display.schedule is rejected with a clear message', () => {
+  const file = writeConfig(
+    'schedule-bad',
+    ['display:', '  schedule:', '    from: 7am', "    to: '25:00'"].join('\n'),
+  );
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    try {
+      loadConfig({ file });
+      assert.fail('expected loadConfig to throw');
+    } catch (error) {
+      assert.ok(error.problems.some((p) => p.includes('display.schedule.from')));
+      assert.ok(error.problems.some((p) => p.includes('display.schedule.to')));
+    }
+  });
+});
+
+test('a schedule with no from/to is rejected', () => {
+  const file = writeConfig('schedule-empty', 'display:\n  schedule:\n    timezone: UTC\n');
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    assert.throws(
+      () => loadConfig({ file }),
+      (error) => {
+        assert.ok(error.problems.some((p) => p.includes('display.schedule.from')));
+        assert.ok(error.problems.some((p) => p.includes('display.schedule.to')));
+        return true;
+      },
+    );
+  });
+});
+
 test('unknown top-level keys are warnings, not errors', () => {
   const file = writeConfig('unknown', 'mysteryKey: 42\n');
   withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {

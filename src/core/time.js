@@ -57,6 +57,45 @@ export function zonedParts(timezone, date = new Date()) {
   };
 }
 
+// The minute of the day (0..1439) in a named zone, or null when the zone is
+// unknown. Goes through zonedParts so the configured zone decides, never the
+// container's TZ.
+export function minutesOfDay(timezone, date = new Date()) {
+  const parts = zonedParts(timezone, date);
+  if (!parts) return null;
+  return parts.hours * 60 + parts.minutes;
+}
+
+// Parses an "HH:MM" window bound into minutes of the day. Returns null for a
+// malformed value, so a bad window never silently matches.
+function parseBound(value) {
+  if (typeof value !== 'string') return null;
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+// Tests whether an instant falls inside a daily time window. `from` is
+// inclusive, `to` is exclusive; `from` later than `to` wraps over midnight and
+// `from === to` is a 24-hour window (always active). Returns false for a bad
+// timezone or a malformed window rather than throwing.
+export function isWithinWindow({ from, to, timezone } = {}, date = new Date()) {
+  const start = parseBound(from);
+  const end = parseBound(to);
+  if (start === null || end === null) return false;
+
+  const now = minutesOfDay(timezone, date);
+  if (now === null) return false;
+
+  if (start === end) return true;
+  if (start < end) return now >= start && now < end;
+  // Wrap over midnight: e.g. 22:00-06:00.
+  return now >= start || now < end;
+}
+
 // Reads a usable wall-clock time for a page. `settings.time_source` selects the
 // source; anything that cannot produce a value returns null, and callers treat
 // null as "no data".

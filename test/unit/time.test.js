@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { zonedParts, readTime } from '#core/time.js';
+import {
+  zonedParts,
+  readTime,
+  minutesOfDay,
+  isWithinWindow,
+} from '#core/time.js';
 
 const PROCESS_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -171,5 +176,75 @@ test('readTime treats unknown/unavailable entity states as no data', () => {
       },
     }),
     null,
+  );
+});
+
+test('minutesOfDay reads the wall clock in the requested zone', () => {
+  const instant = new Date('2024-06-15T12:00:00Z');
+  assert.equal(minutesOfDay('UTC', instant), 12 * 60);
+  assert.equal(minutesOfDay('Europe/Berlin', instant), 14 * 60);
+});
+
+test('minutesOfDay returns null for an unknown timezone', () => {
+  assert.equal(minutesOfDay('Not/AZone', new Date('2024-06-15T12:00:00Z')), null);
+});
+
+test('isWithinWindow matches a normal daytime window', () => {
+  const window = { from: '07:00', to: '23:00', timezone: 'UTC' };
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T08:00:00Z')), true);
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T23:30:00Z')), false);
+});
+
+test('isWithinWindow treats from as inclusive and to as exclusive', () => {
+  const window = { from: '07:00', to: '23:00', timezone: 'UTC' };
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T07:00:00Z')), true);
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T22:59:00Z')), true);
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T23:00:00Z')), false);
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T06:59:00Z')), false);
+});
+
+test('isWithinWindow wraps over midnight on both sides', () => {
+  const window = { from: '22:00', to: '06:00', timezone: 'UTC' };
+  // Before midnight, after the window starts.
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T23:00:00Z')), true);
+  // After midnight, before the window ends.
+  assert.equal(isWithinWindow(window, new Date('2024-06-16T05:00:00Z')), true);
+  // The boundary instants: start inclusive, end exclusive.
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T22:00:00Z')), true);
+  assert.equal(isWithinWindow(window, new Date('2024-06-16T06:00:00Z')), false);
+  // The gap in the middle of the day.
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T12:00:00Z')), false);
+});
+
+test('isWithinWindow with from === to is a 24-hour window', () => {
+  const window = { from: '12:00', to: '12:00', timezone: 'UTC' };
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T03:00:00Z')), true);
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T12:00:00Z')), true);
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T23:59:00Z')), true);
+});
+
+test('isWithinWindow uses the configured zone, not UTC', () => {
+  // 22:30 UTC is 00:30 in Berlin (summer), so a UTC-midnight-crossing window
+  // looks different depending on the zone.
+  const instant = new Date('2024-06-15T22:30:00Z');
+  const utc = { from: '23:00', to: '06:00', timezone: 'UTC' };
+  const berlin = { from: '23:00', to: '06:00', timezone: 'Europe/Berlin' };
+  assert.equal(isWithinWindow(utc, instant), false);
+  assert.equal(isWithinWindow(berlin, instant), true);
+});
+
+test('isWithinWindow returns false for a bad timezone', () => {
+  const window = { from: '00:00', to: '23:00', timezone: 'Not/AZone' };
+  assert.equal(isWithinWindow(window, new Date('2024-06-15T12:00:00Z')), false);
+});
+
+test('isWithinWindow returns false for a malformed window', () => {
+  assert.equal(
+    isWithinWindow({ from: '25:00', to: '06:00', timezone: 'UTC' }),
+    false,
+  );
+  assert.equal(
+    isWithinWindow({ from: 'nope', to: '06:00', timezone: 'UTC' }),
+    false,
   );
 });

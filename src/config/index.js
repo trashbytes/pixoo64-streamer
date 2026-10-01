@@ -22,6 +22,7 @@ const DEFAULTS = {
   },
   display: {
     active: [],
+    schedule: null,
     pixoo: {
       host: '',
       timeout: 5000,
@@ -129,6 +130,17 @@ function isInteger(value) {
   return Number.isInteger(value);
 }
 
+// A real wall-clock time, not just two digits: `HH:MM` with HH 00..23 and
+// MM 00..59.
+function isClockTime(value) {
+  if (typeof value !== 'string') return false;
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!match) return false;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  return hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59;
+}
+
 function validate(config) {
   const problems = [];
 
@@ -179,6 +191,30 @@ function validate(config) {
         problems.push(`display.active[${index}] must define an entity`);
       }
     });
+  }
+
+  const schedule = config.display.schedule;
+  if (schedule !== null && schedule !== undefined) {
+    if (typeof schedule !== 'object' || Array.isArray(schedule)) {
+      problems.push('display.schedule must be a mapping with "from" and "to"');
+    } else {
+      if (!isClockTime(schedule.from)) {
+        problems.push(
+          `display.schedule.from must be a time "HH:MM" (00:00-23:59), got ${JSON.stringify(schedule.from)}`,
+        );
+      }
+      if (!isClockTime(schedule.to)) {
+        problems.push(
+          `display.schedule.to must be a time "HH:MM" (00:00-23:59), got ${JSON.stringify(schedule.to)}`,
+        );
+      }
+      if (
+        schedule.timezone !== undefined &&
+        typeof schedule.timezone !== 'string'
+      ) {
+        problems.push('display.schedule.timezone must be a string');
+      }
+    }
   }
 
   if (!isInteger(config.control.debounce) || config.control.debounce < 0) {

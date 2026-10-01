@@ -94,6 +94,26 @@ The `PIXOO_*` variables:
 Every key is documented inline in `config.example.yaml`; the trigger list is
 documented in depth in `docs/control.md`.
 
+### When the physical display is driven
+
+Two independent gates decide whether frames are pushed to the Pixoo (the browser
+preview is unaffected and always shows every frame):
+
+- **`display.active`** gates on an **external condition**, expressed as Home
+  Assistant entities — the author's rule keeps the display dark unless the Pixoo
+  light is at full brightness. It cannot be evaluated without Home Assistant.
+- **`display.schedule`** gates on a **daily time window** (`from`/`to` plus an
+  optional `timezone`), so the display can be switched off at night even with no
+  Home Assistant at all.
+
+When both are set they are **ANDed**: the display is driven only while the
+condition holds *and* the current time is inside the window. Either may be
+omitted. `from` is inclusive, `to` is exclusive, `from` later than `to` wraps
+over midnight, and `from === to` is a 24-hour window. A malformed window is a
+startup error, never a silently ignored gate. In `/api/status`, `display.reason`
+explains a dark display: `ok`, `no-pixoo`, `ha-conditions`, `schedule` or
+`no-homeassistant`.
+
 ## Home Assistant setup
 
 1. In Home Assistant open your profile (**Profile -> Security**) and create a

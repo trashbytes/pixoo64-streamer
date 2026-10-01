@@ -1,10 +1,12 @@
 // Display manager. The only module that knows about hardware. Every frame is
 // published on the preview bus; the Pixoo is driven only when the device is
-// online and every display.active condition matches the current entities.
+// online, every display.active condition matches the current entities and the
+// optional display.schedule window contains the current time.
 
 import { streamBus } from './preview.js';
 import { createPixooDriver } from './pixoo.js';
 import { createLogger } from '#core/log.js';
+import { isWithinWindow } from '#core/time.js';
 
 function matches(condition, entities) {
   const entity = entities[condition.entity];
@@ -16,18 +18,38 @@ function matches(condition, entities) {
   return value === condition.equals;
 }
 
+const MINUTE = 60 * 1000;
+
 export function createDisplay({
   pixooConfig,
   resolution,
   active = [],
+  schedule = null,
   state,
   log,
   homeassistantConfigured = false,
+  now = () => Date.now(),
 }) {
   const logger = log ?? createLogger('display');
   const driver = createPixooDriver(pixooConfig, resolution, { log: logger });
   let activeState = false;
   let warnedNoHomeAssistant = false;
+
+  // The window only changes once a minute, so the render loop (which calls this
+  // per frame) must not build an Intl formatter every time. Cache the result for
+  // the minute it was computed in.
+  let scheduleStamp = -Infinity;
+  let scheduleActive = true;
+
+  function withinSchedule() {
+    if (!schedule) return true;
+    const stamp = Math.floor(now() / MINUTE);
+    if (stamp !== scheduleStamp) {
+      scheduleStamp = stamp;
+      scheduleActive = isWithinWindow(schedule, new Date(stamp * MINUTE));
+    }
+    return scheduleActive;
+  }
 
   function isActive(entities) {
     // Without HA configured the conditions can never be evaluated. A silently
@@ -45,10 +67,19 @@ export function createDisplay({
     return active.every((condition) => matches(condition, entities));
   }
 
+  // Explains why the display is (in)active: 'ok', 'no-pixoo',
+  // 'ha-conditions', 'schedule' or 'no-homeassistant'.
+  function reasonFor(conditionsSatisfied) {
+    if (active.length > 0 && !homeassistantConfigured) return 'no-homeassistant';
+    if (!conditionsSatisfied) return 'ha-conditions';
+    if (!withinSchedule()) return 'schedule';
+    return 'ok';
+  }
+
   function push(imageData) {
     streamBus.emit('display', imageData);
     activeState = isActive(state.entities);
-    if (driver.status().online && activeState) {
+    if (driver.status().online && activeState && withinSchedule()) {
       return driver.push(imageData);
     }
     return Promise.resolve();
@@ -56,7 +87,11 @@ export function createDisplay({
 
   function status() {
     activeState = isActive(state.entities);
-    return { pixoo: driver.status(), active: activeState };
+    const online = driver.status().online;
+    const active = activeState && withinSchedule();
+    let reason = reasonFor(activeState);
+    if (reason === 'ok' && !online) reason = 'no-pixoo';
+    return { pixoo: driver.status(), active, reason };
   }
 
   function stop() {

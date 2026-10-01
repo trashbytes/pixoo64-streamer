@@ -38,6 +38,22 @@ display:
       attribute: brightness
       equals: 255
 
+  # Optional second gate: a daily time window. The display is driven only when
+  # both `active` and the schedule window hold (each may be omitted). Useful
+  # without Home Assistant, where `active` cannot be evaluated at all.
+  #
+  #   - `from` is inclusive, `to` is exclusive.
+  #   - A `from` later than `to` wraps over midnight (22:00-06:00 means the
+  #     evening and the following morning).
+  #   - `from === to` is a 24-hour window: always active.
+  #
+  # `timezone` is optional and defaults to the process zone. The window is
+  # always evaluated in that zone, never the container's TZ.
+  # schedule:
+  #   from: '07:00'
+  #   to: '23:00'
+  #   timezone: Europe/Berlin
+
   pixoo:
     # Host of the Divoom Pixoo64. Leave empty for preview-only mode (the normal
     # development mode; nothing is pushed to hardware). PIXOO_IP overrides it.

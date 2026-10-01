@@ -33,6 +33,7 @@ export async function createApp(config) {
     pixooConfig: config.display.pixoo,
     resolution,
     active: config.display.active,
+    schedule: config.display.schedule,
     state,
     log: createLogger('display'),
     homeassistantConfigured,
