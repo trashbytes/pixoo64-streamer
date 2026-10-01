@@ -188,6 +188,52 @@ test('the app boots without Home Assistant with the pages that do not need it', 
   );
 });
 
+test('display.rotation advances the page on its own, and an action resets it', async (t) => {
+  const app = await bootApp({
+    rotation: { interval: 400, durations: {}, only: [] },
+  });
+  t.after(() => app.stop());
+
+  const initial = (await statusOf(app.port)).activePage;
+  assert.equal(initial, 'gifs');
+  const rotation = (await statusOf(app.port)).display.rotation;
+  assert.deepEqual(rotation, { enabled: true, interval: 400 });
+
+  // The page changes without any input.
+  await waitFor(async () => (await statusOf(app.port)).activePage !== 'gifs', 4000);
+
+  // A manual next_page moves one page in the full order and restarts the
+  // countdown: wait less than the interval and assert it has not advanced again.
+  const response = await fetch(`http://127.0.0.1:${app.port}/api/action`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'next_page' }),
+  });
+  assert.equal(response.status, 200);
+  const afterAction = (await statusOf(app.port)).activePage;
+
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(
+    (await statusOf(app.port)).activePage,
+    afterAction,
+    'the reset timer must not fire before the interval',
+  );
+});
+
+test('rotation.only does not restrict manual navigation', async (t) => {
+  const app = await bootApp({
+    rotation: { interval: 0, durations: {}, only: ['temps'] },
+  });
+  t.after(() => app.stop());
+
+  assert.equal((await statusOf(app.port)).activePage, 'gifs');
+  await app.app.injectAction('next_page');
+  // gifs -> clock, the next page in the full order, even though `only` lists
+  // only `temps`.
+  await waitFor(async () => (await statusOf(app.port)).activePage === 'clock');
+  assert.equal((await statusOf(app.port)).activePage, 'clock');
+});
+
 test('the mock Pixoo receives pixels matching the /stream frame', async (t) => {
   const app = await bootApp({ pixoo: true });
   t.after(() => app.stop());

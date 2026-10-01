@@ -2,29 +2,23 @@
 // Every other action is stored as the pending page action and handed to the
 // active page for exactly one frame.
 
-import { pager } from '#core/pager.js';
+import { advancePage } from '#core/pager.js';
 
 export const GLOBAL_ACTIONS = new Set(['next_page', 'prev_page']);
 
-export function createActionDispatcher({ db, state, pageCount }) {
+export function createActionDispatcher({ db, state, pageCount, onPageChange }) {
   async function dispatch(trigger) {
     if (!trigger?.action) return;
 
     if (trigger.page) {
-      const count = pageCount();
-      if (count > 0) {
-        db.data.page = pager((db.data.page ?? 0) + trigger.page, count);
-        await db.write();
-      }
+      await advancePage({ db, pageCount: pageCount(), delta: trigger.page });
+      if (onPageChange) onPageChange();
     }
 
     if (trigger.action === 'next_page' || trigger.action === 'prev_page') {
-      const count = pageCount();
-      if (count > 0) {
-        const delta = trigger.action === 'next_page' ? 1 : -1;
-        db.data.page = pager((db.data.page ?? 0) + delta, count);
-        await db.write();
-      }
+      const delta = trigger.action === 'next_page' ? 1 : -1;
+      await advancePage({ db, pageCount: pageCount(), delta });
+      if (onPageChange) onPageChange();
       return;
     }
 

@@ -23,6 +23,11 @@ const DEFAULTS = {
   display: {
     active: [],
     schedule: null,
+    rotation: {
+      interval: 0,
+      durations: {},
+      only: [],
+    },
     pixoo: {
       host: '',
       timeout: 5000,
@@ -217,6 +222,40 @@ function validate(config) {
     }
   }
 
+  const rotation = config.display.rotation;
+  if (rotation !== null && rotation !== undefined) {
+    if (typeof rotation !== 'object' || Array.isArray(rotation)) {
+      problems.push('display.rotation must be a mapping');
+    } else {
+      if (!isInteger(rotation.interval) || rotation.interval < 0) {
+        problems.push(
+          `display.rotation.interval must be an integer >= 0, got ${rotation.interval}`,
+        );
+      }
+      if (rotation.durations !== null && rotation.durations !== undefined) {
+        if (
+          typeof rotation.durations !== 'object' ||
+          Array.isArray(rotation.durations)
+        ) {
+          problems.push('display.rotation.durations must be a mapping');
+        } else {
+          for (const [name, value] of Object.entries(rotation.durations)) {
+            if (!isInteger(value) || value < 0) {
+              problems.push(
+                `display.rotation.durations.${name} must be an integer >= 0, got ${value}`,
+              );
+            }
+          }
+        }
+      }
+      if (rotation.only !== null && rotation.only !== undefined) {
+        if (!Array.isArray(rotation.only)) {
+          problems.push('display.rotation.only must be a list of page names');
+        }
+      }
+    }
+  }
+
   if (!isInteger(config.control.debounce) || config.control.debounce < 0) {
     problems.push(
       `control.debounce must be an integer >= 0, got ${config.control.debounce}`,
@@ -249,6 +288,22 @@ function validate(config) {
   }
 
   return problems;
+}
+
+// A `durations` key that names no loaded page is a likely typo, but it may also
+// simply be a disabled page, so it is a warning and never an error. The page
+// names are only known after the loader has run, hence this is a separate step.
+export function warnUnknownRotationPages(config, pageNames, logger = log) {
+  const durations = config.display?.rotation?.durations;
+  if (!durations) return [];
+  const known = new Set(pageNames);
+  const unknown = Object.keys(durations).filter((name) => !known.has(name));
+  for (const name of unknown) {
+    logger.warn(
+      `display.rotation.durations names unknown page "${name}", it is ignored`,
+    );
+  }
+  return unknown;
 }
 
 export function loadConfig({ file, envToken } = {}) {

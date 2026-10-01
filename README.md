@@ -24,6 +24,9 @@ preview-only mode, so you can develop pages without hardware.
 - **Configurable display gating.** Push to the Pixoo only while arbitrary entity
   conditions match; otherwise keep rendering the preview without driving the
   hardware.
+- **Automatic page rotation (optional).** Let the pages change on their own every
+  N seconds, with per-page durations, so the display is useful without any input
+  device.
 - **Browser preview.** Every frame is also served to `http://localhost:5000/`
   over a WebSocket, byte-for-byte identical to what the LEDs receive.
 - **Works with no hardware attached.** Leave the Pixoo host empty and the app
@@ -113,6 +116,32 @@ over midnight, and `from === to` is a 24-hour window. A malformed window is a
 startup error, never a silently ignored gate. In `/api/status`, `display.reason`
 explains a dark display: `ok`, `no-pixoo`, `ha-conditions`, `schedule` or
 `no-homeassistant`.
+
+### The pages change on their own every N seconds
+
+By default the page only changes when something drives it: a knob, a Home
+Assistant trigger, or `POST /api/action`. If you have no input device — the usual
+case — turn on `display.rotation` and the pages will advance themselves:
+
+```yaml
+display:
+  rotation:
+    interval: 30000          # base delay per page, ms (0 or absent = off)
+    durations:               # optional, per page name
+      gifs: 60000
+      clock: 15000
+    only: [gifs, clock]      # optional allowlist for the rotation
+```
+
+`only` restricts which pages the **rotation** visits; it does **not** restrict
+manual navigation, so a knob press still moves to the next page in the full
+order. Any manual page change restarts the countdown, so the rotation never
+undoes a press seconds later.
+
+The `gifs` page rotates its own background every `gifDuration` (its page
+setting). A rotation interval shorter than `gifDuration` means the background
+never visibly changes while the page is up — so either keep
+`interval >= gifDuration` or leave the gifs page out of `only`.
 
 ## Home Assistant setup
 

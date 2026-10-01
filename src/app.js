@@ -7,8 +7,10 @@ import { fileURLToPath } from 'url';
 import { context, resolution, clear, drawAsset } from '#core/canvas.js';
 import { createState } from '#core/state.js';
 import { createBackgroundRegistry } from '#core/background.js';
-import { pager } from '#core/pager.js';
+import { pager, advancePage } from '#core/pager.js';
+import { createRotation } from '#core/rotation.js';
 import { createLogger } from '#core/log.js';
+import { warnUnknownRotationPages } from '#config';
 import { createDisplay } from '#display/index.js';
 import { createHomeAssistant } from './homeassistant/index.js';
 import { createControl } from './control/index.js';
@@ -39,11 +41,15 @@ export async function createApp(config) {
     homeassistantConfigured,
   });
 
+  // Assigned after the pages are loaded; the callbacks below only run later.
+  let rotation = null;
+
   const control = createControl({
     config,
     db: state.db,
     state,
     pageCount: () => pages.length,
+    onPageChange: () => rotation?.reset(),
     log: createLogger('control'),
   });
 
@@ -76,25 +82,42 @@ export async function createApp(config) {
   const gifsPage = pages.find((page) => page.name === 'gifs');
   const gifDuration = gifsPage?.settings?.gifDuration ?? DEFAULT_GIF_DURATION;
 
+  warnUnknownRotationPages(
+    config,
+    pages.map((page) => page.name),
+    createLogger('config'),
+  );
+
   let frame = 0;
   let timer = null;
   let stopped = false;
 
+  function currentIndex() {
+    if (pages.length === 0) return 0;
+    return pager(state.db.data.page ?? 0, pages.length);
+  }
+
   function currentPage() {
     if (pages.length === 0) return null;
-    return pages[pager(state.db.data.page ?? 0, pages.length)];
+    return pages[currentIndex()];
   }
+
+  rotation = createRotation({
+    config: config.display.rotation,
+    pageCount: () => pages.length,
+    currentIndex,
+    pageNameAt: (index) => pages[index]?.name ?? null,
+    advance: (step) =>
+      advancePage({ db: state.db, pageCount: pages.length, delta: step }),
+    log: createLogger('rotation'),
+  });
 
   async function injectAction(action) {
     if (action === 'next_page' || action === 'prev_page') {
-      if (pages.length > 0) {
-        const delta = action === 'next_page' ? 1 : -1;
-        state.db.data.page = pager(
-          (state.db.data.page ?? 0) + delta,
-          pages.length,
-        );
-        await state.db.write();
-      }
+      const delta = action === 'next_page' ? 1 : -1;
+      await advancePage({ db: state.db, pageCount: pages.length, delta });
+      // An input-driven change must restart the rotation countdown.
+      rotation.reset();
       return;
     }
     state.action = action;
@@ -190,12 +213,13 @@ export async function createApp(config) {
     backgrounds,
     injectAction,
     currentPage,
+    rotation,
     status() {
       return {
         activePage: currentPage()?.name ?? null,
         pages: pages.length,
         homeassistant: homeassistant.status(),
-        display: display.status(),
+        display: { ...display.status(), rotation: rotation.status() },
       };
     },
   };
@@ -206,11 +230,13 @@ export async function createApp(config) {
     ...app,
     async start() {
       runFrame();
+      rotation.start();
       const address = await server.listen();
       return { app, address, server: server.fastify };
     },
     async stop() {
       stopped = true;
+      rotation.stop();
       clearTimeout(timer);
       await server.close();
       homeassistant.stop();

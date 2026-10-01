@@ -33,6 +33,7 @@ export async function bootApp(options = {}) {
     },
     display: {
       active: options.active ?? [],
+      rotation: options.rotation ?? { interval: 0, durations: {}, only: [] },
       pixoo: {
         host: pixoo ? pixoo.host : '',
         timeout: 2000,
@@ -93,6 +94,7 @@ function serialize(value, indent = 0) {
   const pad = ' '.repeat(indent);
   if (Array.isArray(value)) return serializeArray(value, indent, pad);
   if (value !== null && typeof value === 'object') {
+    if (Object.keys(value).length === 0) return '{}';
     return Object.entries(value)
       .map(([key, item]) => {
         if (isBlock(item)) {
@@ -109,7 +111,7 @@ function serialize(value, indent = 0) {
 // array that holds at least one object (a block sequence).
 function isBlock(value) {
   if (value === null || typeof value !== 'object') return false;
-  if (!Array.isArray(value)) return true;
+  if (!Array.isArray(value)) return Object.keys(value).length > 0;
   return value.some((item) => item !== null && typeof item === 'object');
 }
 

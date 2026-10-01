@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { loadConfig, DEFAULTS } from '#config';
+import { loadConfig, DEFAULTS, warnUnknownRotationPages } from '#config';
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const tmpRoot = path.join(repoRoot, 'tmp', 'unit-config');
@@ -255,6 +255,104 @@ test('a schedule with no from/to is rejected', () => {
       },
     );
   });
+});
+
+test('display.rotation defaults to off with no durations and no allowlist', () => {
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    const config = loadConfig({ file: path.join(tmpRoot, 'nope-rotation.yaml') });
+    assert.deepEqual(config.display.rotation, {
+      interval: 0,
+      durations: {},
+      only: [],
+    });
+  });
+});
+
+test('a valid display.rotation is parsed', () => {
+  const file = writeConfig(
+    'rotation-ok',
+    [
+      'display:',
+      '  rotation:',
+      '    interval: 30000',
+      '    durations:',
+      '      gifs: 60000',
+      '      clock: 15000',
+      '    only: [gifs, clock]',
+    ].join('\n'),
+  );
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    const config = loadConfig({ file });
+    assert.deepEqual(config.display.rotation, {
+      interval: 30000,
+      durations: { gifs: 60000, clock: 15000 },
+      only: ['gifs', 'clock'],
+    });
+  });
+});
+
+test('a negative rotation interval is rejected', () => {
+  const file = writeConfig('rotation-bad-interval', 'display:\n  rotation:\n    interval: -1\n');
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    try {
+      loadConfig({ file });
+      assert.fail('expected loadConfig to throw');
+    } catch (error) {
+      assert.ok(
+        error.problems.some((p) => p.includes('display.rotation.interval')),
+      );
+    }
+  });
+});
+
+test('a negative rotation duration is rejected with the page name', () => {
+  const file = writeConfig(
+    'rotation-bad-duration',
+    ['display:', '  rotation:', '    durations:', '      clock: -5'].join('\n'),
+  );
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    try {
+      loadConfig({ file });
+      assert.fail('expected loadConfig to throw');
+    } catch (error) {
+      assert.ok(
+        error.problems.some((p) => p.includes('display.rotation.durations.clock')),
+      );
+    }
+  });
+});
+
+test('a non-numeric rotation interval is rejected', () => {
+  const file = writeConfig(
+    'rotation-bad-type',
+    "display:\n  rotation:\n    interval: soon\n",
+  );
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    assert.throws(
+      () => loadConfig({ file }),
+      (error) => {
+        assert.ok(error.problems.some((p) => p.includes('display.rotation.interval')));
+        return true;
+      },
+    );
+  });
+});
+
+test('an unknown rotation duration page name is a warning, not an error', () => {
+  const warnings = [];
+  const logger = {
+    debug() {},
+    info() {},
+    warn: (message) => warnings.push(message),
+    error() {},
+  };
+  const config = {
+    display: { rotation: { interval: 1000, durations: { clock: 5000, mystery: 1 } } },
+  };
+  const unknown = warnUnknownRotationPages(config, ['gifs', 'clock'], logger);
+  assert.deepEqual(unknown, ['mystery']);
+  assert.equal(warnings.length, 1);
+  assert.ok(warnings[0].includes('mystery'));
 });
 
 test('unknown top-level keys are warnings, not errors', () => {

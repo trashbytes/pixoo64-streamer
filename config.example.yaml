@@ -54,6 +54,29 @@ display:
   #   to: '23:00'
   #   timezone: Europe/Berlin
 
+  # Automatic page rotation. Off by default: without this, the page only ever
+  # changes through an input trigger (a knob, an event bus action, or
+  # POST /api/action).
+  #
+  #   - `interval` is the base delay per page in ms; 0 or absent means off.
+  #   - `durations` overrides the delay for individual pages by name (an unknown
+  #     name is a startup warning, not an error — the page may just be disabled).
+  #   - `only` restricts which pages the rotation visits. It does NOT restrict
+  #     manual navigation: a knob press still moves to the next page in the full
+  #     order.
+  #
+  # Any manual page change restarts the countdown, so a knob press is not undone
+  # a few seconds later. On the gifs page the background rotates on its own every
+  # `gifDuration`; a rotation interval shorter than that means the background
+  # never visibly changes while the page is up, so keep `interval >= gifDuration`
+  # or leave the gifs page out of `only`.
+  # rotation:
+  #   interval: 30000
+  #   durations:
+  #     gifs: 60000
+  #     clock: 15000
+  #   only: [gifs, clock]
+
   pixoo:
     # Host of the Divoom Pixoo64. Leave empty for preview-only mode (the normal
     # development mode; nothing is pushed to hardware). PIXOO_IP overrides it.
