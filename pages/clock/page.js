@@ -1,5 +1,6 @@
 import { definePage } from '#pages/page-kit.js';
 import { resolution, context, drawBox, drawAsset, renderText } from '#core/canvas.js';
+import { readTime } from '#core/time.js';
 
 function drawHand(
   angle = 0,
@@ -25,9 +26,14 @@ function drawHand(
 }
 
 export default definePage(import.meta.url, {
-  requires: 'homeassistant',
+  // The shipped default (`time_source: system`) needs no Home Assistant, so this
+  // page does not declare `requires: 'homeassistant'`. A user who sets
+  // `time_source: homeassistant` accepts that the clock then needs HA and will
+  // render nothing while the entities are missing.
 
   defaults: {
+    time_source: 'system',
+    timezone: '',
     date_entity: 'sensor.date',
     time_entity: 'sensor.time',
   },
@@ -50,9 +56,14 @@ export default definePage(import.meta.url, {
     }
     const view = ((watchface % 3) + 3) % 3;
 
+    // No usable time means no data: render nothing for this frame instead of
+    // falling back to ':' or NaN.
+    const now = readTime({ settings, entities });
+    if (!now) return;
+
     switch (view) {
       case 0: {
-        const date = new Date(entities[settings.date_entity]?.state);
+        const date = new Date(now.date);
         const day = date.toLocaleDateString('de-DE', { day: 'numeric' });
         const weekday = date.toLocaleDateString('de-DE', { weekday: 'short' });
         renderText({
@@ -64,9 +75,8 @@ export default definePage(import.meta.url, {
           background: 'rgba(0,0,0,0.6)',
         });
 
-        const time = entities[settings.time_entity]?.state;
         renderText({
-          text: time,
+          text: now.time,
           x: resolution.x - 2,
           y: 2,
           align: 'right',
@@ -85,9 +95,8 @@ export default definePage(import.meta.url, {
           fillStyle: 'rgba(0,0,0,0.3)',
         });
 
-        const time = entities[settings.time_entity]?.state || ':';
-        const hours = time.split(':')[0];
-        const minutes = time.split(':')[1];
+        const hours = String(now.hours).padStart(2, '0');
+        const minutes = String(now.minutes).padStart(2, '0');
 
         drawAsset(assets['number-' + hours[0] + '-black.png'], 14, 6 + 1, null, 0.5);
         drawAsset(assets['number-' + hours[0] + '.png'], 14, 6);
@@ -108,10 +117,9 @@ export default definePage(import.meta.url, {
           height: resolution.y,
           fillStyle: 'rgba(0,0,0,0.3)',
         });
-        const time = entities[settings.time_entity]?.state || ':';
-        const hours = parseInt(time.split(':')[0]);
-        const minutes = parseInt(time.split(':')[1]);
-        const seconds = parseInt(time.split(':')[2]) || 0;
+        const hours = now.hours;
+        const minutes = now.minutes;
+        const seconds = now.seconds;
 
         [12, 3, 6, 9].forEach((hour) => {
           const angle = (hour % 12) * (Math.PI / 6);

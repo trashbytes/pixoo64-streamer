@@ -311,3 +311,35 @@ Note that the gifs page also draws a background behind this page; registering a
 second background on the hello page simply adds it to the rotation. If two pages
 register backgrounds, whichever page runs `setup` later only affects the order,
 not whether they appear.
+
+## The clock page: time sources
+
+The clock page reads wall-clock time through `src/core/time.js`, the single place
+that knows how to evaluate time. Its settings:
+
+```yaml
+# pages/clock/config.yaml
+settings:
+  time_source: system          # system | homeassistant
+  timezone: Europe/Berlin      # used by time_source: system
+  time_entity: sensor.time     # used by time_source: homeassistant
+  date_entity: sensor.date
+```
+
+- `time_source` — `system` (default) reads the host clock through `Intl` and
+  honours `timezone`, so a container running on UTC still shows local time. It
+  supplies real seconds, which is what makes the analogue watch face tick.
+  `homeassistant` reads `time_entity` and `date_entity` instead.
+- `timezone` — an IANA zone name. Empty (the default) means the process zone
+  (`Intl.DateTimeFormat().resolvedOptions().timeZone`). An unknown zone is not an
+  error: `readTime` returns `null`.
+- `time_entity`, `date_entity` — HA entities used only by `time_source:
+  homeassistant`. An HA `sensor.time` is `HH:MM`, so seconds are `0` and the
+  analogue second hand stays put.
+- **Seconds difference:** only the `system` source has second resolution.
+
+The page ships with `time_source: system` and therefore does **not** declare
+`requires: 'homeassistant'`: it renders without HA. Setting `time_source:
+homeassistant` makes the clock depend on HA; while the entities are missing or
+`unknown`/`unavailable`, `readTime` returns `null` and the page draws nothing
+for that frame.

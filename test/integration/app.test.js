@@ -125,7 +125,7 @@ test('GET /health and GET /api/pages answer as documented', async (t) => {
   }
 });
 
-test('the app boots without Home Assistant and rotates only gifs', async (t) => {
+test('the app boots without Home Assistant with the pages that do not need it', async (t) => {
   const app = await bootApp({ homeassistant: false });
   t.after(() => app.stop());
 
@@ -136,8 +136,16 @@ test('the app boots without Home Assistant and rotates only gifs', async (t) => 
   const status = await statusOf(app.port);
   assert.equal(status.homeassistant.configured, false);
   assert.equal(status.homeassistant.connected, false);
-  assert.equal(status.pages, 1);
+  // The clock page defaults to the system time source, so it loads without HA;
+  // weather and temps declare `requires: homeassistant` and are skipped.
+  assert.equal(status.pages, 2);
   assert.equal(status.activePage, 'gifs');
+
+  const pages = await getJson(app.port, '/api/pages');
+  assert.deepEqual(
+    pages.body.map((page) => page.name),
+    ['gifs', 'clock'],
+  );
 });
 
 test('the mock Pixoo receives pixels matching the /stream frame', async (t) => {
