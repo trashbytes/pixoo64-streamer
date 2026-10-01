@@ -1,0 +1,211 @@
+// Wires config + core + display + homeassistant + control + pages + server
+// into a single runnable application. start() returns a handle whose stop()
+// tears everything down so tests can boot and stop the app repeatedly.
+
+import * as path from 'path';
+import { fileURLToPath } from 'url';
+import { context, resolution, clear, drawAsset } from '#core/canvas.js';
+import { createState } from '#core/state.js';
+import { createBackgroundRegistry } from '#core/background.js';
+import { pager } from '#core/pager.js';
+import { createLogger } from '#core/log.js';
+import { createDisplay } from '#display/index.js';
+import { createHomeAssistant } from './homeassistant/index.js';
+import { createControl } from './control/index.js';
+import { loadPages } from '#pages/loader.js';
+import { createServer } from './server/index.js';
+
+const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const pagesDir = path.join(rootDir, 'pages');
+const DEFAULT_GIF_DURATION = 60 * 1000;
+
+export async function createApp(config) {
+  const log = createLogger();
+  const state = await createState(config.stateFile);
+  const backgrounds = createBackgroundRegistry({
+    db: state.db,
+    state,
+    log: createLogger('background'),
+  });
+  const display = createDisplay({
+    pixooConfig: config.display.pixoo,
+    resolution,
+    active: config.display.active,
+    state,
+    log: createLogger('display'),
+  });
+
+  const pages = await loadPages(pagesDir);
+  for (const page of pages) {
+    if (!page.definition.setup) continue;
+    await page.definition.setup({
+      settings: page.settings,
+      assets: page.assets,
+      store: state.store(page.name),
+      log: createLogger(`page:${page.name}`),
+      registerBackground: backgrounds.registerBackground,
+      background: backgrounds,
+      resolution,
+    });
+  }
+
+  // The autoplay interval is a setting of the gifs page, which owns the
+  // background rotation.
+  const gifsPage = pages.find((page) => page.name === 'gifs');
+  const gifDuration = gifsPage?.settings?.gifDuration ?? DEFAULT_GIF_DURATION;
+
+  let frame = 0;
+  let timer = null;
+  let stopped = false;
+
+  function currentPage() {
+    if (pages.length === 0) return null;
+    return pages[pager(state.db.data.page ?? 0, pages.length)];
+  }
+
+  async function injectAction(action) {
+    if (action === 'next_page' || action === 'prev_page') {
+      if (pages.length > 0) {
+        const delta = action === 'next_page' ? 1 : -1;
+        state.db.data.page = pager(
+          (state.db.data.page ?? 0) + delta,
+          pages.length,
+        );
+        await state.db.write();
+      }
+      return;
+    }
+    state.action = action;
+  }
+
+  const control = createControl({
+    config,
+    db: state.db,
+    state,
+    pageCount: () => pages.length,
+    log: createLogger('control'),
+  });
+
+  const homeassistant = createHomeAssistant({
+    config,
+    state,
+    onEntities: (entities) => control.handleEntities(entities),
+    onEvent: (event) => control.handleEvent(event),
+    log: createLogger('ha'),
+  });
+
+  function drawBackground(page) {
+    if (!page.background || backgrounds.count() === 0) return;
+    const current = backgrounds.current();
+    if (current) {
+      drawAsset(current.frames, 0, 0, frame);
+    }
+  }
+
+  function runFrame() {
+    if (stopped) return;
+    const page = currentPage();
+
+    if (!page) {
+      timer = setTimeout(runFrame, 1000);
+      if (timer.unref) timer.unref();
+      return;
+    }
+
+    const frameTime = 1000 / page.framerate;
+    if (backgrounds.autoplay() && backgrounds.count() > 0) {
+      const framesPerGif = gifDuration / frameTime;
+      if (pager(frame, Math.max(1, Math.round(framesPerGif))) === 0) {
+        backgrounds.advance();
+      }
+    }
+
+    const action = state.action;
+    state.action = '';
+
+    clear();
+    drawBackground(page);
+
+    if (page.definition.render) {
+      try {
+        const result = page.definition.render({
+          frame,
+          action,
+          entities: state.entities,
+          settings: page.settings,
+          assets: page.assets,
+          store: state.store(page.name),
+          pager,
+          resolution,
+          framerate: page.framerate,
+          background: backgrounds,
+          log: createLogger(`page:${page.name}`),
+        });
+        // A page may be async; a rejection must not become an unhandled
+        // rejection that kills the loop.
+        if (result && typeof result.catch === 'function') {
+          result.catch((error) => {
+            log.error(
+              `page "${page.name}" render failed: ${error?.message ?? error}`,
+            );
+          });
+        }
+      } catch (error) {
+        log.error(
+          `page "${page.name}" render failed: ${error?.message ?? error}`,
+        );
+      }
+    }
+
+    const started = Date.now();
+    const pushed = display.push(
+      context.getImageData(0, 0, resolution.x, resolution.y),
+    );
+    Promise.resolve(pushed).then(() => {
+      const elapsed = Date.now() - started;
+      const delay = Math.max(0, frameTime - elapsed);
+      timer = setTimeout(runFrame, delay);
+      if (timer.unref) timer.unref();
+      frame++;
+    });
+  }
+
+  const app = {
+    config,
+    state,
+    pages,
+    display,
+    homeassistant,
+    control,
+    backgrounds,
+    injectAction,
+    currentPage,
+    status() {
+      return {
+        activePage: currentPage()?.name ?? null,
+        pages: pages.length,
+        homeassistant: homeassistant.status(),
+        display: display.status(),
+      };
+    },
+  };
+
+  const server = await createServer({ config, app, log });
+
+  return {
+    ...app,
+    async start() {
+      runFrame();
+      const address = await server.listen();
+      return { app, address, server: server.fastify };
+    },
+    async stop() {
+      stopped = true;
+      clearTimeout(timer);
+      await server.close();
+      homeassistant.stop();
+      display.stop();
+      await state.close();
+    },
+  };
+}

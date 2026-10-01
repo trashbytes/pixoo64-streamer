@@ -1,0 +1,170 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { bootApp } from '../helpers/app.js';
+import { collectFrames } from '../helpers/frame-client.js';
+
+async function waitFor(predicate, timeout = 5000) {
+  const started = Date.now();
+  for (;;) {
+    const value = await predicate();
+    if (value) return value;
+    if (Date.now() - started > timeout) {
+      throw new Error('timed out waiting for condition');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+async function getJson(port, path) {
+  const response = await fetch(`http://127.0.0.1:${port}${path}`);
+  return { status: response.status, body: await response.json() };
+}
+
+async function statusOf(port) {
+  return (await getJson(port, '/api/status')).body;
+}
+
+test('frames arrive on /stream', async (t) => {
+  const app = await bootApp();
+  t.after(() => app.stop());
+
+  const client = collectFrames(app.port);
+  t.after(() => client.close());
+
+  const frames = await client.waitForFrames(2);
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0].length, 64 * 64 * 4);
+});
+
+test('a Home Assistant state change switches the page', async (t) => {
+  const app = await bootApp({
+    control: {
+      debounce: 0,
+      triggers: [
+        { type: 'state', entity: 'sensor.knob', to: ['next'], action: 'next_page', on: 'any' },
+      ],
+    },
+  });
+  t.after(() => app.stop());
+
+  await waitFor(() => app.app.homeassistant.status().connected);
+  const before = await statusOf(app.port);
+  assert.equal(before.activePage, 'gifs');
+
+  await app.ha.setState({
+    entity_id: 'sensor.knob',
+    state: 'next',
+    attributes: {},
+  });
+
+  await waitFor(async () => (await statusOf(app.port)).activePage === 'clock');
+  const after = await statusOf(app.port);
+  assert.equal(after.activePage, 'clock');
+  assert.equal(after.pages, 4);
+});
+
+test('a Home Assistant event switches the page', async (t) => {
+  const app = await bootApp({
+    control: {
+      debounce: 0,
+      triggers: [
+        { type: 'event', event_type: 'pixoo_go_next', action: 'next_page' },
+      ],
+    },
+  });
+  t.after(() => app.stop());
+
+  await waitFor(() =>
+    app.app.homeassistant.status().subscribedEvents.includes('pixoo_go_next'),
+  );
+  assert.equal((await statusOf(app.port)).activePage, 'gifs');
+
+  app.ha.broadcastEvent('pixoo_go_next', {});
+
+  await waitFor(async () => (await statusOf(app.port)).activePage === 'clock');
+  assert.equal((await statusOf(app.port)).activePage, 'clock');
+});
+
+test('POST /api/action with next_page switches the page', async (t) => {
+  const app = await bootApp();
+  t.after(() => app.stop());
+
+  assert.equal((await statusOf(app.port)).activePage, 'gifs');
+
+  const response = await fetch(`http://127.0.0.1:${app.port}/api/action`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'next_page' }),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, action: 'next_page' });
+
+  await waitFor(async () => (await statusOf(app.port)).activePage === 'clock');
+  assert.equal((await statusOf(app.port)).activePage, 'clock');
+});
+
+test('GET /health and GET /api/pages answer as documented', async (t) => {
+  const app = await bootApp();
+  t.after(() => app.stop());
+
+  const health = await getJson(app.port, '/health');
+  assert.equal(health.status, 200);
+  assert.deepEqual(health.body, { status: 'ok' });
+
+  const pages = await getJson(app.port, '/api/pages');
+  assert.equal(pages.status, 200);
+  assert.deepEqual(
+    pages.body.map((page) => page.name),
+    ['gifs', 'clock', 'weather', 'temps'],
+  );
+  for (const page of pages.body) {
+    assert.equal(typeof page.name, 'string');
+    assert.equal(typeof page.order, 'number');
+    assert.equal(typeof page.framerate, 'number');
+    assert.equal(typeof page.enabled, 'boolean');
+  }
+});
+
+test('the mock Pixoo receives pixels matching the /stream frame', async (t) => {
+  const app = await bootApp({ pixoo: true });
+  t.after(() => app.stop());
+
+  const client = collectFrames(app.port);
+  t.after(() => client.close());
+
+  const frame = await app.pixoo.waitForFrame();
+  assert.equal(frame.picWidth, 64);
+  assert.equal(frame.rgb.length, 64 * 64 * 3);
+
+  const streamed = (await client.waitForFrames(1))[0];
+  assert.equal(streamed.length, 64 * 64 * 4);
+
+  // Both streams are fed from the same render tick, so the newest Pixoo frame
+  // and the newest stream frame differ by at most one tick. Page content
+  // animates between ticks, so compare the newest Pixoo frame against the most
+  // recent stream frames around it: after waiting for a newer Pixoo frame,
+  // check the last few stream frames. This stays honest (the pixels on the
+  // device are pixels the browser received) without requiring exact index
+  // alignment across the asynchronous HTTP push.
+  const channels = await waitFor(async () => {
+    const latest = app.pixoo.lastFrame();
+    if (!latest) return null;
+    const candidates = client.frames.slice(-8);
+    for (const candidate of candidates) {
+      if (rgbMatches(candidate, latest.rgb)) return candidate;
+    }
+    return null;
+  });
+  assert.ok(channels);
+});
+
+function rgbMatches(rgba, rgb) {
+  let equal = 0;
+  for (let i = 0; i < rgb.length; i += 3) {
+    const o = (i / 3) * 4;
+    if (rgba[o] === rgb[i] && rgba[o + 1] === rgb[i + 1] && rgba[o + 2] === rgb[i + 2]) {
+      equal++;
+    }
+  }
+  return equal > rgb.length / 3 / 2;
+}

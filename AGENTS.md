@@ -1,253 +1,331 @@
 # AGENTS.md
 
-Guidance for agents working in this repository.
+Guidance for agents and developers working in this repository.
+
+> **Status: complete rewrite.** The flat first draft (`pixoo64.js`,
+> `renderer.js`, `config.js`, `controls.js`, `homeassistant.js`, `state.js`,
+> `pages/*.js`) has been replaced by the modular layout described below. Nothing
+> of the old layout is left; where an older document disagrees, **this one
+> wins**.
 
 ## Project overview
 
-`pixoo64-streamer` is a single-process Node.js (ESM) application that renders a
-64x64 canvas and streams the pixels to a physical **Divoom Pixoo64** LED display
-over the local network. The same frames are mirrored to a browser via a
-WebSocket so the display can be previewed on a "virtual screen".
+`pixoo64-streamer` renders a 64x64 canvas and streams the pixels to a physical
+**Divoom Pixoo64** LED display over the local network. The same frames are
+mirrored to a browser ("virtual screen") over a WebSocket, so the display can be
+previewed without hardware.
 
-Data shown on the display comes from a **Home Assistant** instance (time, date,
-weather, room temperatures, etc.). User input arrives through a Home Assistant
-rotary knob entity and is translated into `left` / `right` / `select` / `switch`
-actions that change pages, GIFs and watch faces.
+Display content comes from a **Home Assistant** instance (time, date, weather,
+room temperatures, ...). User input arrives from Home Assistant too: as entity
+**state changes** (a rotary knob, a brightness slider) or as **events on the Home
+Assistant event bus** (Z-Wave JS notifications, MQTT, mobile-app actions). Both
+are mapped to actions by a declarative rule list in `config.yaml`.
 
-There is no build step, no test suite, no linter and no CI. It is a hobby
-project intended to run on a always-on machine at home.
+The project is meant to be published: one clear configuration file, one
+directory per page, no build step, no hidden magic.
 
 ## Tech stack
 
-- **Runtime:** Node.js (developed against v24), ES modules (`"type": "module"`).
+- **Runtime:** Node.js >= 22.9, ES modules (`"type": "module"`). No build step.
 - **HTTP / WS server:** Fastify + `@fastify/websocket` + `@fastify/static`.
-- **Rendering:** `canvas` (node-canvas) drawing into a 64x64 offscreen canvas.
+- **Rendering:** `canvas` (node-canvas) into an offscreen 64x64 canvas.
 - **GIF decoding:** `omggif` (`GifReader`).
-- **Display hardware:** `pixoo-api` (`PixooAPI`).
-- **Home Assistant:** `home-assistant-js-websocket`.
-- **Persistence:** `lowdb` (`JSONFilePreset`) writing to `db.json`.
-- **Other:** `ws`, `glob`.
-
-### Dependencies
-
-Dependencies are declared in `package.json`; run `npm install`. `canvas` needs
-its native install script approved (see Gotchas), and `sharp` is pinned to a
-patched version via `overrides`.
-
-## Configuration
-
-All configuration lives in `config.js`, which reads environment variables and
-applies defaults. Every variable is namespaced with `PIXOO_` to avoid clashing
-with other processes. `PIXOO_HA_IP`, `PIXOO_HA_TOKEN` and
-`PIXOO_IP` are required and have no default; the app exits with a clear error
-if any is missing. Everything else is optional.
-
-Copy the example file and fill it in:
-
-```bash
-cp .env.example .env
-```
-
-`.env.example` documents every variable, grouped as:
-
-- **Home Assistant:** `PIXOO_HA_IP` (required), `PIXOO_HA_TOKEN` (required),
-  `PIXOO_HA_PROTOCOL`, `PIXOO_HA_PORT`.
-- **Pixoo:** `PIXOO_IP` (required), `PIXOO_TIMEOUT`, `PIXOO_RECONNECT_DELAY`,
-  `PIXOO_WHITE_BALANCE`, `PIXOO_WHITE_BALANCE_INTERVAL`.
-- **Server:** `PIXOO_PREVIEW_PORT`, `PIXOO_PREVIEW_HOST`, `PIXOO_PREVIEW_DELAY`.
-
-`.env` is gitignored; never commit real values.
-
-Environment variables are only for global/app-wide settings. **Page-specific
-values (Home Assistant entity IDs, framerate, layout constants) live at the top
-of each file in `pages/`**, and **input handling lives in `controls.js`** — edit
-those files directly instead of adding new env vars. For example the input
-debounce is a constant in `controls.js`, and the GIF autoplay duration is
-exported by `pages/gifs.js`.
-
-## Commands
-
-```bash
-# Install dependencies
-npm install
-
-# Run via npm (loads .env when present)
-npm start
-
-# Or run directly with a local .env file
-node --env-file=.env pixoo64.js
-
-# Run with variables already exported in the shell
-node pixoo64.js
-
-# Run under pm2 using the included process.json
-pm2 start pixoo64.js
-```
-
-`--env-file` is native to Node (developed against v24). pm2 does not read `.env`
-automatically; export the variables in the environment or add them to the pm2
-ecosystem config.
-
-There is nothing else: no `npm test`, `npm run build` or `npm run lint`.
-Verification means starting the process and checking the console / browser
-preview at `http://localhost:5000/`.
+- **Display hardware:** `pixoo-api` (`PixooAPI`) over the local HTTP API.
+- **Home Assistant:** `home-assistant-js-websocket` (long-lived token auth).
+- **Persistence:** `lowdb` (`JSONFilePreset`).
+- **Configuration:** `yaml`.
+- **Tests:** the built-in `node --test` runner. No test framework dependency.
 
 ## Repository layout
 
 ```
-pixoo64.js          Bootstrap: discovers pages, runs the render loop, serves the preview.
-config.js           Global config (hosts, ports, timeouts, timing) from env vars.
-state.js            lowdb instance (db.json) + live Home Assistant state.
-renderer.js         Canvas, Pixoo connection, asset loader, drawing helpers.
-homeassistant.js    Home Assistant WebSocket connection.
-controls.js         Your HA input mapping (edit this for your setup).
-pages/              One module per page; dynamically loaded. See "Pages".
-pages/_template.js  Copy-paste starting point for a new page (ignored by loader).
-public/index.html   Virtual screen: connects to /stream and paints frames.
-process.json        pm2 config (watch list is stale, see Gotchas).
-assets/             PNG/GIF sprites, fonts and GIF backgrounds.
-assets/fonts/       TTF bitmap fonts registered at startup.
-assets/gifs/        Looping background GIFs shown behind most pages.
-.history/           Editor local-history snapshots. Do not edit or commit.
-.env.example        Template for the required environment variables.
-.env                Local config/secrets (gitignored, do not commit).
-.gitignore          Ignores .env, db.json and node_modules.
-db.json             Runtime state, created on first run. Not in the repo.
+config.example.yaml   Documented template; copy to config.yaml (gitignored).
+.env.example          Template for secrets and env overrides (gitignored copy).
+src/
+  index.js            Entry point: load config, build the app, start it.
+  app.js              Wires config + core + display + ha + control + pages + server.
+  config/             config.yaml + env loading, validation, defaults.
+  core/
+    canvas.js         The 64x64 canvas and the drawing helpers.
+    assets.js         Asset loading (images and GIF frames).
+    background.js     Background-GIF registry + autoplay state.
+    state.js          lowdb persistence and the per-page stores.
+    log.js            Leveled logger ([pixoo64] prefix, English messages).
+    pager.js          Positive modulo helper.
+  display/
+    index.js          Display manager: frame fan-out, active gating.
+    pixoo.js          Pixoo64 driver (connect, retry, white balance, push).
+    preview.js        Event bus for the browser preview stream.
+  homeassistant/
+    index.js          Connection, entity subscription, event subscription.
+  control/
+    index.js          Rule engine: triggers -> actions.
+    triggers.js       State and event trigger matching.
+    actions.js        Action dispatch (global actions + page actions).
+  pages/
+    loader.js         Discovers pages/*/page.js, loads config.yaml + assets.
+    page-kit.js       definePage() used by every page.
+  server/
+    index.js          Fastify instance: preview, /stream, JSON API.
+    public/index.html The virtual screen.
+pages/
+  _template/          Copy this directory to start a new page.
+    page.js
+    config.yaml
+    assets/.gitkeep
+  clock/              One directory per page: logic + settings + assets.
+  gifs/
+  temps/
+  weather/
+assets/fonts/         TTF fonts registered globally by core/canvas.js.
+test/
+  unit/               Fast, isolated tests.
+  integration/        Boots the app against mock HA + mock Pixoo.
+  helpers/            Mock Home Assistant, mock Pixoo, frame client, boot helper.
+scripts/
+  capture.js          Headless frame capture (writes PNGs) for verification.
+  deploy.sh           Deployment helper (development only, see below).
 ```
 
-## How it works
+## Configuration
 
-1. **Asset loading** – `renderer.js` loads `assets/*.{png,gif,jpg}` into
-   `assets` (PNG/GIF images, GIFs become frame arrays) and
-   `assets/gifs/*.{png,gif,jpg}` into `gifs` (looping backgrounds).
-2. **Page discovery** – `pixoo64.js` dynamically imports every `pages/*.js`
-   module, ordered by `order` (default 0) then filename.
-3. **Home Assistant** – `homeassistant.js` subscribes to all entities into
-   `state.entities`; `controls.js` maps input actions to `state.lastAction`
-   (and page changes).
-4. **Render loop** – `loop()` runs continuously. It picks the current page from
-   the discovered pages using `db.data.pager`, draws the background GIF, calls
-   the page's `render(frame, action)`, then `display()`.
-5. **Output** – `renderer.display()` emits the `ImageData` on `streamBus`
-   (WebSocket mirror) and, if the Pixoo is online and active, pushes every pixel
-   via `pixoo.drawPixel()` + `pixoo.push()`.
-6. **Server** – Fastify exposes `/stream` (WebSocket) and serves `public/`.
+Two files, both optional in the sense that sensible defaults exist:
 
-### Pages
+- **`config.yaml`** — everything that is not a secret. `config.example.yaml` is
+  the documented template; `config.yaml` is gitignored. Path is overridable with
+  `PIXOO_CONFIG`.
+- **`.env`** — secrets and environment overrides only (`PIXOO_*`).
 
-Each page is a module in `pages/` and is discovered automatically at startup —
-**adding a page means dropping a new `.js` file into `pages/`**, nothing else.
-A page exports:
+**Precedence: `PIXOO_*` environment variable > `config.yaml` > built-in default.**
+Secrets (the Home Assistant token) are only ever read from the environment.
+Never write a token, host or password into a tracked file.
+
+`config.example.yaml` documents every key with a comment. The top-level shape is:
+
+```yaml
+homeassistant:   # protocol, host, port, events (extra event types to subscribe)
+display:         # active[] conditions, pixoo{host,timeout,...}
+server:          # host, port, previewDelay
+control:         # debounce, triggers[]
+```
+
+A missing `display.pixoo.host` disables the hardware driver: the app then runs
+preview-only. That is the normal development mode.
+
+### Env vars
+
+| Variable | Meaning |
+| --- | --- |
+| `PIXOO_CONFIG` | Path to the YAML config (default `./config.yaml`). |
+| `PIXOO_HA_TOKEN` | **Required.** Home Assistant long-lived access token. |
+| `PIXOO_HA_IP`, `PIXOO_HA_PROTOCOL`, `PIXOO_HA_PORT` | HA connection overrides. |
+| `PIXOO_IP` | Pixoo host. Empty string disables the hardware driver. |
+| `PIXOO_TIMEOUT`, `PIXOO_RECONNECT_DELAY` | Pixoo timings (ms). |
+| `PIXOO_WHITE_BALANCE`, `PIXOO_WHITE_BALANCE_INTERVAL` | `"r,g,b"` and ms. |
+| `PIXOO_PREVIEW_HOST`, `PIXOO_PREVIEW_PORT`, `PIXOO_PREVIEW_DELAY` | Web server. |
+| `PIXOO_STATE_FILE` | lowdb file (default `./db.json`). |
+| `PIXOO_LOG_LEVEL` | `debug` \| `info` \| `warn` \| `error` \| `silent`. |
+
+## Control (Home Assistant -> actions)
+
+All input handling lives in `control.triggers` in `config.yaml`. There is no
+`controls.js` to edit any more, and no page may read the input device itself.
+
+Two trigger types:
+
+```yaml
+control:
+  debounce: 1000            # default for every trigger, overridable per trigger
+  triggers:
+    # (1) entity state change
+    - type: state
+      entity: sensor.knob_1_pixoo_action
+      to: [single, toggle]  # string or list; omit to match any value
+      from: [idle]          # optional
+      action: select
+      on: change            # 'change' (default) or 'any' — see below
+      debounce: 800         # optional per-trigger override
+      page: 0               # optional relative page shift
+    # (2) Home Assistant event bus
+    - type: event
+      event_type: zwave_js_value_notification
+      data: { node_id: 5, value: KeyPressed2x }   # optional subset match
+      action: next_page
+```
+
+- `on: change` (default) fires when the entity's state **or** its
+  `last_changed` / `last_updated` timestamp changes. `on: any` re-evaluates the
+  trigger on every Home Assistant update (legacy behaviour; needed for sensors
+  that keep the same value and do not refresh their timestamps).
+- Event triggers are subscribed on demand: `homeassistant/index.js` subscribes
+  to exactly the event types that appear in the trigger list (plus anything in
+  `homeassistant.events`). A subscription that cannot be established must be
+  logged, never silent.
+- `page` shifts the current page index (positive = forward, wraps around).
+- Everything else is handed to the **active page** as its `action` for exactly
+  one frame. Built-in global actions: `next_page`, `prev_page`. `select` is
+  **not** global — it is delivered to the page like any other action.
+
+## Pages
+
+A page is a directory under `pages/`. Directories starting with `_` are ignored
+by the loader (that is why `_template/` is never rendered).
+
+```
+pages/<name>/
+  page.js        Logic. Exports the result of definePage().
+  config.yaml    Settings (enabled, order, framerate, background, settings{}).
+  assets/        Optional. Images and GIFs, loaded recursively.
+```
+
+`page.js`:
 
 ```js
-export const framerate = 5;          // frames per second
-export const order = 0;              // optional; lower runs earlier (ties: filename)
-export const background = true;      // optional; false skips the looping GIF
-export function render(frame, action) { /* draw onto the shared context */ }
+import { definePage } from '#pages/page-kit.js';
+import { drawAsset, renderText } from '#core/canvas.js';
+
+export default definePage(import.meta.url, {
+  // Defaults for everything in the `settings` block of config.yaml.
+  defaults: {
+    time_entity: 'sensor.time',
+  },
+
+  // Optional, runs once at startup: load extra data, register backgrounds.
+  async setup({ settings, assets, log, registerBackground }) {},
+
+  // Required. Called once per frame of the rotation.
+  render({
+    frame,        // monotonically increasing frame counter
+    action,       // action string for this frame, or '' — consumed once
+    entities,     // Home Assistant entities, keyed by entity_id
+    settings,     // page config.yaml `settings` merged over `defaults`
+    assets,       // { 'number-0.png': <image|frames[]>, 'sub/x.gif': ... }
+    store,        // persistent, page-scoped: store.get(k, d), store.set(k, v)
+    pager,        // positive modulo helper
+    resolution,   // { x: 64, y: 64 }
+    log,
+  }) {},
+});
 ```
 
-A copy-paste starting point lives in `pages/_template.js`. Files whose name
-starts with `_` are ignored by the loader, so the template is never rendered.
-The `gifs` page additionally exports `gifDuration`, the background-GIF autoplay
-interval in milliseconds.
+Rules:
 
-Entity IDs and other page-specific constants are declared at the top of the
-page file in an editable block, e.g. `const ENTITY_TIME = 'sensor.time';`. Pages
-import what they need from `../renderer.js` (drawing + assets) and `../state.js`
-(`db`, `state.entities`). Keep per-page state in module-level `let` variables —
-`this` inside `render` is the frozen module namespace.
+- Pages never use `this` (the module namespace is frozen) and never touch the
+  canvas directly except through the helpers from `#core/canvas.js`.
+- Everything a page needs lives in its own directory: logic, settings, assets.
+  Page-specific assets must **not** be added to the shared `assets/` folder.
+  The shared folder holds only the globally registered fonts.
+- Page-persistent values go through `store`, never into `db.data` directly.
+- `config.yaml` keys: `enabled` (default `true`), `order` (default 0, lower runs
+  earlier, ties broken by directory name), `framerate` (default 5),
+  `background` (default `true`), `settings` (free-form).
+- Use `#core/*`, `#pages/*`, `#config` subpath imports — never `../../src/...`.
 
-Included pages:
+### Background GIFs
 
-- `gifs` – cycles background GIFs, supports autoplay toggle.
-- `clock` – three watch faces (date/time, big digits, analog clock).
-- `weather` – current weather, indoor/outdoor temps, humidity and forecast.
-- `temps` – average temperature/humidity per floor (DG / EG / KG).
+The render loop draws the active background GIF behind every page that has
+`background: true`. Backgrounds are registered by a page, not by the core: the
+`gifs` page registers every GIF in `pages/gifs/assets/backgrounds/` and owns the
+autoplay/selection state. If no page registers a background, nothing is drawn.
 
-### Drawing helpers
+## Display
 
-- `drawBox({ x, y, width, height, fillStyle, lineWidth, strokeStyle, shadow })`
-- `drawText({ mode, text, x, y, align, size, font, color })` – supports
-  `mode: 'measure'`.
-- `renderText({ text, size, x, y, color, align, linebreak, background, shadow, outline, font })`
-  – word-wrapping text renderer, returns combined metrics.
-- `drawAsset(asset, x, y, frame, alpha)` – draws a loaded asset or frame.
-- `pager(input, max)` – positive modulo helper used for animation timing.
+`display/index.js` is the only place that knows about hardware:
 
-Fonts are registered from `assets/fonts/` and selected by pixel size through
-the `fonts` map (`6`, `8`, `10`, `16`, `20`). Rendering is intentionally
-pixelated: smoothing and antialiasing are disabled.
+- Every rendered frame is published on the preview bus (WebSocket `/stream`).
+- The frame is pushed to the Pixoo only when the device is online **and** every
+  condition in `display.active` matches the current entities (empty list =
+  always active). This replaces the old hard-coded brightness check.
+- Driver failures must never crash the render loop: mark the device offline and
+  retry after `display.pixoo.reconnectDelay`.
 
-## Deployment
+## Server
 
-Development happens in LXC 108 (`~/projects/pixoo64-streamer`). A clone of this
-repository also sits on **the deployment host** (`root@your-host`) at
-`/root/pixoo64-streamer`, on `main`, authenticating through the SSH alias
-`github-pixoo64-streamer` (`/root/.ssh/github_deploy_pixoo64_streamer`, read-only
-deploy key) — GitHub allows a deploy key in only one repository, so each repo
-gets its own.
+| Route | Purpose |
+| --- | --- |
+| `GET /` | The virtual screen (static `server/public/`). |
+| `WS /stream` | Raw RGBA frames, 64*64*4 bytes, unchanged protocol. |
+| `GET /config.js` | Preview tuning (`window.PIXOO_PREVIEW_DELAY`). |
+| `GET /api/status` | Pages, active page, HA/Pixoo/display status. |
+| `GET /api/pages` | Page list with name, order, framerate, enabled. |
+| `POST /api/action` | `{ "action": "next_page" }` — inject a control action. |
+| `GET /health` | `200 { "status": "ok" }`. |
+
+`POST /api/action` exists so Home Assistant (REST command) and the tests can
+drive the display without the input device.
+
+## Testing
+
+`npm test` runs `node --test 'test/**/*.test.js'` (a positional directory
+argument is not accepted on Node 22, and bare `node --test` would also pick up
+`test/helpers/` as test files). Tests must be deterministic, must not need
+Home Assistant, a Pixoo or internet access, and must finish in well under a
+minute.
+
+- `test/helpers/mock-ha.js` — a WebSocket server speaking the real Home Assistant
+  protocol (`auth_required` -> `auth` -> `auth_ok`, `get_states`,
+  `subscribe_events`, `state_changed` and arbitrary events). Tests inject states
+  and events deterministically.
+- `test/helpers/mock-pixoo.js` — an HTTP server answering `POST /post` with
+  `{ "error_code": 0 }` and decoding `Draw/SendHttpGif` payloads so tests can
+  assert that real pixels left the process.
+- `test/helpers/frame-client.js` — connects to `/stream`, collects frames.
+- `test/helpers/app.js` — boots the app on an ephemeral port with mocks and
+  stops it again; every test must clean up (`t.after`).
+- Unit tests cover config loading/validation/precedence, the control engine
+  (state and event triggers, `to`/`from`, `on`, debounce, page shifts), the page
+  loader, the drawing helpers and the display gating.
+- Integration tests boot the whole app and assert: frames arrive on `/stream`;
+  a state change switches the page; an HA event switches the page;
+  `POST /api/action` works; the mock Pixoo received pixel data with the expected
+  colours.
+
+`scripts/capture.js` writes PNG snapshots of the live stream for visual checks:
 
 ```bash
-bash scripts/deploy.sh                                          # on the deployment host
-ssh lxc103 'bash /root/pixoo64-streamer/scripts/deploy.sh'      # from LXC 108
+node scripts/capture.js --port 5010 --frames 5 --out tmp/frames
 ```
-
-The project is **not finished and not registered in pm2**, so the deploy script
-only pulls and refreshes dependencies until a pm2 process named
-`pixoo64-streamer` exists; from then on it restarts and verifies it like the
-other services. Mind the `engines` requirement (Node >= 22.9): the deployment host still runs
-Node 20, so the modular version cannot start there until Node is upgraded.
-
-`/root/pixoo64-streamer/.env` (mode 600) is gitignored and must survive a deploy.
-The legacy version lives in the `pixoo64-streamer-legacy` repository and
-currently occupies port 5000 on the same host.
 
 ## Conventions
 
-- Keep pages self-contained. Page-specific values belong at the top of the page
-  file, not in `config.js` or `controls.js`.
-- Home Assistant input handling belongs in `controls.js` only. That is the file
-  users are expected to rewrite for their own setup.
-- Match the existing style: `var` is used heavily in the render code, 2-space
-  indentation, single quotes, trailing commas. Do not reformat unrelated code.
-- Rendering coordinates are hard-coded to the 64x64 grid. When placing
-  elements, keep positions and sizes on whole pixels.
-- New visual assets go in `assets/` (sprites, condition icons) or
-  `assets/gifs/` (backgrounds) and are referenced by filename, e.g.
-  `assets['sunny.png']`. Weather condition assets are named after the Home
-  Assistant condition (`rainy.png`, `snowy-rainy.png`, `...-mini.png`).
-- Global tunables live in `config.js` and are env-driven. Prefer adding them
-  there only if they apply to the whole app, not to a single page.
-- Comments are sparse. Add a short comment only where the logic is non-obvious.
+- **English everywhere** — code, comments, log and error strings, README, tests.
+- 2-space indentation, single quotes, semicolons, trailing commas.
+- Prefer `const`/`let` and modern ESM over the legacy `var`/`.then()` style; the
+  rewritten code is expected to be cleaner than the flat draft it replaces.
+- Comments are sparse and explain *why*, not *what*.
+- Rendering coordinates are whole pixels on a 64x64 grid; keep smoothing and
+  antialiasing disabled.
+- No new runtime dependency without a reason; this is a hobby project and should
+  install quickly.
 
 ## Gotchas
 
-- **Secrets live in `.env`, not in code.** Hosts and the Home Assistant token
-  are read via `requireEnv()` in `config.js`. Keep it that way: do
-  not hard-code new hosts, tokens or passwords. Never print or copy the token,
-  and never commit `.env`. The token was previously hard-coded in the file and
-  should be considered compromised — rotate it in Home Assistant if that has
-  not been done already.
-- **`process.json` is stale.** It watches `server` and `client` directories
-  that do not exist. Update it if pm2 watching matters.
-- **`db.json` is runtime state**, not source. Don't commit it; don't assume it
-  exists. Keys are backfilled from `defaultData` at startup.
-- **`.history/` is editor local history.** Leave it alone.
-- **`glob` needs forward-slash patterns on Windows.** Backslash paths silently
-  match nothing in glob v13, so page discovery and asset loading use patterns
-  like `glob('pages/*.js', { cwd: __dirname })`. Keep that style.
-- **Pages must not use `this`.** `render` is called on the ES module namespace,
-  which is frozen; keep per-page state in module-level `let` variables.
-- **Native install scripts need approval.** This npm blocks install scripts by
-  default. `canvas` is approved through the `allowScripts` field in
-  `package.json`; if a fresh install fails to load `canvas`, run
-  `npm install-scripts approve canvas` then `npm rebuild canvas`.
-- **`sharp` is overridden for security.** `pixoo-api` pins a vulnerable `sharp`;
-  `package.json` `overrides` force `sharp@^0.35.4` and `superagent@^10`. Keep
-  the overrides when bumping dependencies and smoke-test `pixoo-api` after.
-- **Hardware may be absent.** Development usually happens without a reachable
-  Pixoo; the browser preview at `http://localhost:5000/` is the way to verify
-  rendering. The Pixoo connection retries in the background, so a missing
-  device should not crash the app.
-- **The render loop drives timing itself** (`nextDelay`), and `loop()`
-  recursively re-schedules. Be careful not to introduce blocking work.
+- **`node --test` needs a glob, not a directory.** On Node 22 a positional
+  directory argument is treated as a module path and the run dies with
+  `Cannot find module .../test`. The `test` script uses
+  `node --test 'test/**/*.test.js'`; bare `node --test` would additionally load
+  `test/helpers/*.js` as if they were test files.
+- **Never hand lowdb a shared default object.** `JSONFilePreset(file, data)`
+  stores the object you pass **by reference**, so a module-level constant
+  becomes `db.data` and the first mutation poisons every later
+  `createState()` call in the same process. `src/core/state.js` therefore builds
+  a fresh object per call — keep it that way, and keep the test that boots the
+  app twice.
+- **`store.set()` rewrites the whole state file.** Call it on an action or on a
+  slow timer, never once per frame.
+- **The rotation order is part of the product.** Page `order` values must stay
+  `gifs` 0, `clock` 1, `weather` 2, `temps` 3, otherwise the display starts on a
+  different page than the legacy app did.
+
+## Development and deployment
+
+- Development happens in **LXC 108** (`~/projects/pixoo64-streamer`).
+- Development must never disturb the running legacy version: the legacy app runs
+  as the pm2 process `pixoo64-streamer-legacy` on **the deployment host**
+  (`root@your-host`, port 5000). Do not ssh there, do not touch pm2, do not
+  bind port 5000.
+- Development and tests use `PIXOO_PREVIEW_PORT=5010` (dev) or an ephemeral port
+  (tests), and point `display.pixoo.host` at a mock or leave it empty, so the
+  real LED display is never driven by a development run.
+- The modular version is **not** deployed anywhere yet. `scripts/deploy.sh` is
+  kept for later; it must not be run as part of normal development.

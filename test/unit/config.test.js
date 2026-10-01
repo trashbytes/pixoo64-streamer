@@ -1,0 +1,199 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as path from 'path';
+import { fileURLToPath } from 'url';
+import { loadConfig, DEFAULTS } from '#config';
+
+const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const tmpRoot = path.join(repoRoot, 'tmp', 'unit-config');
+
+function writeConfig(name, contents) {
+  fs.mkdirSync(tmpRoot, { recursive: true });
+  const file = path.join(tmpRoot, `${name}.yaml`);
+  fs.writeFileSync(file, contents);
+  return file;
+}
+
+const ENV_KEYS = [
+  'PIXOO_CONFIG',
+  'PIXOO_HA_TOKEN',
+  'PIXOO_HA_IP',
+  'PIXOO_HA_PROTOCOL',
+  'PIXOO_HA_PORT',
+  'PIXOO_IP',
+  'PIXOO_TIMEOUT',
+  'PIXOO_RECONNECT_DELAY',
+  'PIXOO_WHITE_BALANCE',
+  'PIXOO_WHITE_BALANCE_INTERVAL',
+  'PIXOO_PREVIEW_HOST',
+  'PIXOO_PREVIEW_PORT',
+  'PIXOO_PREVIEW_DELAY',
+  'PIXOO_STATE_FILE',
+];
+
+function withEnv(values, fn) {
+  const saved = {};
+  for (const key of ENV_KEYS) saved[key] = process.env[key];
+  for (const key of ENV_KEYS) delete process.env[key];
+  Object.assign(process.env, values);
+  try {
+    return fn();
+  } finally {
+    for (const key of ENV_KEYS) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+}
+
+test('missing config file yields the built-in defaults', () => {
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    const config = loadConfig({ file: path.join(tmpRoot, 'does-not-exist.yaml') });
+    assert.deepEqual(config.server.host, DEFAULTS.server.host);
+    assert.equal(config.server.port, DEFAULTS.server.port);
+    assert.equal(config.display.pixoo.host, '');
+    assert.deepEqual(config.control.triggers, []);
+    assert.equal(config.homeassistant.token, 'token-1');
+  });
+});
+
+test('yaml overrides defaults and is deeply merged', () => {
+  const file = writeConfig(
+    'merge',
+    [
+      'display:',
+      '  pixoo:',
+      '    host: 10.0.0.5',
+      '    timeout: 1234',
+      'server:',
+      '  port: 5010',
+    ].join('\n'),
+  );
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    const config = loadConfig({ file });
+    assert.equal(config.display.pixoo.host, '10.0.0.5');
+    assert.equal(config.display.pixoo.timeout, 1234);
+    assert.equal(config.display.pixoo.reconnectDelay, DEFAULTS.display.pixoo.reconnectDelay);
+    assert.equal(config.server.port, 5010);
+    assert.equal(config.server.host, DEFAULTS.server.host);
+  });
+});
+
+test('environment variables take precedence over yaml', () => {
+  const file = writeConfig(
+    'env',
+    [
+      'homeassistant:',
+      '  host: from-yaml',
+      '  port: 1111',
+      'display:',
+      '  pixoo:',
+      '    host: pixoo-from-yaml',
+      'server:',
+      '  port: 4321',
+    ].join('\n'),
+  );
+  withEnv(
+    {
+      PIXOO_HA_TOKEN: 'token-1',
+      PIXOO_HA_IP: 'from-env',
+      PIXOO_HA_PORT: '2222',
+      PIXOO_IP: 'pixoo-from-env',
+      PIXOO_PREVIEW_PORT: '5010',
+      PIXOO_PREVIEW_DELAY: '99',
+    },
+    () => {
+      const config = loadConfig({ file });
+      assert.equal(config.homeassistant.host, 'from-env');
+      assert.equal(config.homeassistant.port, 2222);
+      assert.equal(config.display.pixoo.host, 'pixoo-from-env');
+      assert.equal(config.server.port, 5010);
+      assert.equal(config.server.previewDelay, 99);
+    },
+  );
+});
+
+test('white balance parses "r,g,b" and invalid values list every problem', () => {
+  const file = writeConfig(
+    'white-balance',
+    ['display:', '  pixoo:', '    whiteBalance:', '      rgb: [1, 2, 300]'].join('\n'),
+  );
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    assert.throws(
+      () => loadConfig({ file }),
+      (error) => {
+        assert.ok(error.problems.some((p) => p.includes('whiteBalance.rgb')));
+        return true;
+      },
+    );
+  });
+});
+
+test('validation lists several problems at once', () => {
+  const file = writeConfig(
+    'broken',
+    [
+      'homeassistant:',
+      '  port: not-a-number',
+      'server:',
+      '  port: -5',
+      '  previewDelay: -1',
+      'control:',
+      '  debounce: -3',
+      '  triggers:',
+      '    - type: state',
+      '      action: select',
+      '    - type: bogus',
+      '      action: nope',
+    ].join('\n'),
+  );
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    try {
+      loadConfig({ file });
+      assert.fail('expected loadConfig to throw');
+    } catch (error) {
+      assert.ok(error.problems.length >= 5, `expected many problems, got ${error.problems.length}`);
+      assert.ok(error.problems.some((p) => p.includes('server.port')));
+      assert.ok(error.problems.some((p) => p.includes('server.previewDelay')));
+      assert.ok(error.problems.some((p) => p.includes('homeassistant.port')));
+      assert.ok(error.problems.some((p) => p.includes('control.debounce')));
+      assert.ok(error.problems.some((p) => p.includes('must define an entity')));
+      assert.ok(error.problems.some((p) => p.includes("must be 'state' or 'event'")));
+    }
+  });
+});
+
+test('the token never appears in the error text', () => {
+  const secret = 'super-secret-token-value';
+  const file = writeConfig('invalid-secret', 'server:\n  port: -1\n');
+  withEnv({ PIXOO_HA_TOKEN: secret }, () => {
+    try {
+      loadConfig({ file });
+      assert.fail('expected loadConfig to throw');
+    } catch (error) {
+      assert.ok(!error.message.includes(secret));
+      assert.ok(!JSON.stringify(error.problems).includes(secret));
+    }
+  });
+});
+
+test('a missing token is a validation error that never leaks a value', () => {
+  withEnv({}, () => {
+    try {
+      loadConfig({ file: path.join(tmpRoot, 'nope.yaml') });
+      assert.fail('expected loadConfig to throw');
+    } catch (error) {
+      assert.ok(error.message.includes('PIXOO_HA_TOKEN'));
+    }
+  });
+});
+
+test('unknown top-level keys are warnings, not errors', () => {
+  const file = writeConfig('unknown', 'mysteryKey: 42\n');
+  withEnv({ PIXOO_HA_TOKEN: 'token-1' }, () => {
+    const config = loadConfig({ file });
+    assert.equal(config.mysteryKey, undefined);
+    assert.equal(config.homeassistant.token, 'token-1');
+  });
+});

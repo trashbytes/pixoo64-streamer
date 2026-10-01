@@ -1,0 +1,261 @@
+// Configuration loading. Precedence is:
+//   PIXOO_* environment variable > config.yaml > built-in default.
+//
+// The Home Assistant token is only ever read from the environment and must
+// never appear in logs or error messages. Validation collects every problem and
+// throws one error listing them all, so a bad config can be fixed in one go.
+// Unknown top-level keys are reported as warnings, not errors.
+
+import * as fs from 'fs';
+import * as path from 'path';
+import { parse as parseYaml } from 'yaml';
+import { createLogger } from '#core/log.js';
+
+const log = createLogger('config');
+
+const DEFAULTS = {
+  homeassistant: {
+    protocol: 'http',
+    host: '',
+    port: 8123,
+    events: [],
+  },
+  display: {
+    active: [],
+    pixoo: {
+      host: '',
+      timeout: 5000,
+      reconnectDelay: 5000,
+      whiteBalance: {
+        rgb: [100, 100, 40],
+        interval: 6 * 60 * 60 * 1000,
+      },
+    },
+  },
+  server: {
+    host: '0.0.0.0',
+    port: 5000,
+    previewDelay: 180,
+  },
+  control: {
+    debounce: 1000,
+    triggers: [],
+  },
+};
+
+const KNOWN_TOP_LEVEL = Object.keys(DEFAULTS);
+
+function env(name) {
+  const value = process.env[name];
+  return value === undefined || value === '' ? undefined : value;
+}
+
+function mergeDeep(base, override) {
+  if (
+    override === null ||
+    typeof override !== 'object' ||
+    Array.isArray(override)
+  ) {
+    return override === undefined ? base : override;
+  }
+  const result = Array.isArray(base) ? [...base] : { ...base };
+  for (const [key, value] of Object.entries(override)) {
+    if (
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      base[key] !== null &&
+      typeof base[key] === 'object' &&
+      !Array.isArray(base[key])
+    ) {
+      result[key] = mergeDeep(base[key], value);
+    } else if (value !== undefined) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+function readYaml(file) {
+  if (!fs.existsSync(file)) {
+    return {};
+  }
+  const raw = fs.readFileSync(file, 'utf8');
+  const parsed = parseYaml(raw);
+  return parsed && typeof parsed === 'object' ? parsed : {};
+}
+
+// Apply PIXOO_* overrides after YAML has been merged over the defaults.
+function applyEnv(config) {
+  const haIp = env('PIXOO_HA_IP');
+  if (haIp !== undefined) config.homeassistant.host = haIp;
+  const haProtocol = env('PIXOO_HA_PROTOCOL');
+  if (haProtocol !== undefined) config.homeassistant.protocol = haProtocol;
+  const haPort = env('PIXOO_HA_PORT');
+  if (haPort !== undefined) config.homeassistant.port = Number(haPort);
+
+  const pixooIp = env('PIXOO_IP');
+  if (pixooIp !== undefined) config.display.pixoo.host = pixooIp;
+
+  const timeout = env('PIXOO_TIMEOUT');
+  if (timeout !== undefined) config.display.pixoo.timeout = Number(timeout);
+  const reconnect = env('PIXOO_RECONNECT_DELAY');
+  if (reconnect !== undefined) {
+    config.display.pixoo.reconnectDelay = Number(reconnect);
+  }
+
+  const whiteBalance = env('PIXOO_WHITE_BALANCE');
+  if (whiteBalance !== undefined) {
+    config.display.pixoo.whiteBalance.rgb = whiteBalance
+      .split(',')
+      .map((value) => Number(value.trim()));
+  }
+  const whiteInterval = env('PIXOO_WHITE_BALANCE_INTERVAL');
+  if (whiteInterval !== undefined) {
+    config.display.pixoo.whiteBalance.interval = Number(whiteInterval);
+  }
+
+  const host = env('PIXOO_PREVIEW_HOST');
+  if (host !== undefined) config.server.host = host;
+  const port = env('PIXOO_PREVIEW_PORT');
+  if (port !== undefined) config.server.port = Number(port);
+  const delay = env('PIXOO_PREVIEW_DELAY');
+  if (delay !== undefined) config.server.previewDelay = Number(delay);
+
+  return config;
+}
+
+function isInteger(value) {
+  return Number.isInteger(value);
+}
+
+function validate(config) {
+  const problems = [];
+
+  if (!isInteger(config.server.port) || config.server.port < 0) {
+    problems.push(`server.port must be an integer >= 0, got ${config.server.port}`);
+  }
+  if (!isInteger(config.server.previewDelay) || config.server.previewDelay < 0) {
+    problems.push(
+      `server.previewDelay must be an integer >= 0, got ${config.server.previewDelay}`,
+    );
+  }
+
+  if (!isInteger(config.homeassistant.port) || config.homeassistant.port <= 0) {
+    problems.push(
+      `homeassistant.port must be a positive integer, got ${config.homeassistant.port}`,
+    );
+  }
+  if (!Array.isArray(config.homeassistant.events)) {
+    problems.push('homeassistant.events must be a list');
+  }
+
+  const pixoo = config.display.pixoo;
+  if (!isInteger(pixoo.timeout) || pixoo.timeout <= 0) {
+    problems.push(`display.pixoo.timeout must be a positive integer, got ${pixoo.timeout}`);
+  }
+  if (!isInteger(pixoo.reconnectDelay) || pixoo.reconnectDelay < 0) {
+    problems.push(
+      `display.pixoo.reconnectDelay must be an integer >= 0, got ${pixoo.reconnectDelay}`,
+    );
+  }
+  const rgb = pixoo.whiteBalance?.rgb;
+  if (
+    !Array.isArray(rgb) ||
+    rgb.length !== 3 ||
+    rgb.some((value) => !isInteger(value) || value < 0 || value > 255)
+  ) {
+    problems.push('display.pixoo.whiteBalance.rgb must be three integers 0..255');
+  }
+  if (!isInteger(pixoo.whiteBalance?.interval) || pixoo.whiteBalance.interval < 0) {
+    problems.push('display.pixoo.whiteBalance.interval must be an integer >= 0');
+  }
+
+  if (!Array.isArray(config.display.active)) {
+    problems.push('display.active must be a list of conditions');
+  } else {
+    config.display.active.forEach((condition, index) => {
+      if (!condition || typeof condition !== 'object' || !condition.entity) {
+        problems.push(`display.active[${index}] must define an entity`);
+      }
+    });
+  }
+
+  if (!isInteger(config.control.debounce) || config.control.debounce < 0) {
+    problems.push(
+      `control.debounce must be an integer >= 0, got ${config.control.debounce}`,
+    );
+  }
+  if (!Array.isArray(config.control.triggers)) {
+    problems.push('control.triggers must be a list');
+  } else {
+    config.control.triggers.forEach((trigger, index) => {
+      const where = `control.triggers[${index}]`;
+      if (!trigger || typeof trigger !== 'object') {
+        problems.push(`${where} must be a mapping`);
+        return;
+      }
+      if (trigger.type === 'state') {
+        if (!trigger.entity) problems.push(`${where} (state) must define an entity`);
+        if (!trigger.action) problems.push(`${where} (state) must define an action`);
+        if (trigger.on && trigger.on !== 'change' && trigger.on !== 'any') {
+          problems.push(`${where}.on must be 'change' or 'any'`);
+        }
+      } else if (trigger.type === 'event') {
+        if (!trigger.event_type) {
+          problems.push(`${where} (event) must define an event_type`);
+        }
+        if (!trigger.action) problems.push(`${where} (event) must define an action`);
+      } else {
+        problems.push(`${where}.type must be 'state' or 'event', got ${trigger.type}`);
+      }
+    });
+  }
+
+  return problems;
+}
+
+export function loadConfig({ file, envToken } = {}) {
+  const configPath =
+    file ?? process.env.PIXOO_CONFIG ?? './config.yaml';
+
+  const yaml = readYaml(configPath);
+
+  // Drop unknown top-level keys: warn about them, but never let a typo leak
+  // into the runtime config.
+  const knownYaml = {};
+  for (const [key, value] of Object.entries(yaml)) {
+    if (KNOWN_TOP_LEVEL.includes(key)) {
+      knownYaml[key] = value;
+    } else {
+      log.warn(`unknown config key "${key}" is ignored`);
+    }
+  }
+
+  const config = mergeDeep(DEFAULTS, knownYaml);
+  applyEnv(config);
+
+  const problems = validate(config);
+
+  const token = envToken ?? process.env.PIXOO_HA_TOKEN;
+  if (!token) {
+    problems.push(
+      'PIXOO_HA_TOKEN is required (Home Assistant long-lived access token)',
+    );
+  }
+
+  if (problems.length > 0) {
+    const error = new Error(
+      'Invalid configuration:\n' + problems.map((p) => `  - ${p}`).join('\n'),
+    );
+    error.problems = problems;
+    throw error;
+  }
+
+  config.homeassistant.token = token;
+  config.configPath = path.resolve(configPath);
+  config.stateFile = env('PIXOO_STATE_FILE') ?? './db.json';
+  return config;
+}
+
+export { DEFAULTS };

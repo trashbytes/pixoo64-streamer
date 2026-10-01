@@ -1,0 +1,120 @@
+# pixoo64-streamer configuration.
+#
+# Copy this file to config.yaml (gitignored) and edit it to match your setup.
+# Secrets live in .env, never here. Precedence is:
+#   PIXOO_* environment variable > config.yaml > built-in default.
+#
+# Every key below is optional: a missing file simply means "defaults". The
+# Home Assistant token is the only required value and is read from the
+# environment (PIXOO_HA_TOKEN).
+
+# ---------------------------------------------------------------------------
+# Home Assistant connection.
+# ---------------------------------------------------------------------------
+homeassistant:
+  # Protocol, host (no scheme, no port) and port of your Home Assistant.
+  # Can also be set with PIXOO_HA_PROTOCOL / PIXOO_HA_IP / PIXOO_HA_PORT.
+  protocol: http
+  host: ''
+  port: 8123
+  # Extra event types to subscribe to, on top of the ones referenced by the
+  # `control.triggers` list. Usually not needed.
+  events: []
+
+# ---------------------------------------------------------------------------
+# Display: what is rendered and when the physical Pixoo is driven.
+# ---------------------------------------------------------------------------
+display:
+  # The Pixoo is driven only when every condition below matches the current
+  # Home Assistant entities. An empty list means "always active". A condition
+  # is { entity, attribute?, equals? }; a missing entity never matches.
+  #
+  # The author's rule: drive the display only while the Pixoo light is at full
+  # brightness.
+  active:
+    - entity: light.pixoo_64_light
+      attribute: brightness
+      equals: 255
+
+  pixoo:
+    # Host of the Divoom Pixoo64. Leave empty for preview-only mode (the normal
+    # development mode; nothing is pushed to hardware). PIXOO_IP overrides it.
+    host: ''
+    # Per-frame push timeout (ms) and delay before reconnecting (ms).
+    timeout: 5000
+    reconnectDelay: 5000
+    whiteBalance:
+      # White balance as "r,g,b", refreshed every `interval` ms.
+      rgb: [100, 100, 40]
+      interval: 21600000
+
+# ---------------------------------------------------------------------------
+# Web server / browser preview.
+# ---------------------------------------------------------------------------
+server:
+  host: 0.0.0.0
+  # Never use 5000 here if the legacy app is running next to you. Development
+  # uses 5010.
+  port: 5000
+  # Smoothing delay applied by the browser preview (ms).
+  previewDelay: 180
+
+# ---------------------------------------------------------------------------
+# Control: the mapping from Home Assistant input to actions.
+#
+# Two trigger types:
+#   type: state — fires on an entity state change (see `on` below).
+#   type: event — fires on a Home Assistant event-bus event.
+#
+# Actions: `next_page` and `prev_page` are global and move the page index.
+# Anything else (e.g. select, left, right, switch) is handed to the active page
+# for exactly one frame. `page` additionally shifts the current page index.
+# ---------------------------------------------------------------------------
+control:
+  # Default debounce for every trigger (ms). Overridable per trigger.
+  debounce: 1000
+  triggers:
+    # A rotary knob / dimmer. `to` accepts a string or a list; `from` is
+    # optional. `on: change` (default) fires when the state or its timestamps
+    # change; `on: any` re-evaluates on every update.
+    - type: state
+      entity: sensor.knob_1_pixoo_action
+      to: [single, toggle]
+      action: select
+    - type: state
+      entity: sensor.knob_1_pixoo_action
+      to: [rotate_right, brightness_step_up]
+      action: right
+    - type: state
+      entity: sensor.knob_1_pixoo_action
+      to: [rotate_left, brightness_step_down]
+      action: left
+    - type: state
+      entity: sensor.knob_1_pixoo_action
+      to: [color_temperature_step_up]
+      action: switch
+      page: -1
+    - type: state
+      entity: sensor.knob_1_pixoo_action
+      to: [color_temperature_step_down]
+      action: switch
+      page: 1
+
+    # -----------------------------------------------------------------------
+    # Event triggers (commented examples).
+    # -----------------------------------------------------------------------
+    # A Z-Wave JS button notification. `data` is an optional subset match:
+    # only the listed keys have to match.
+    # - type: event
+    #   event_type: zwave_js_value_notification
+    #   data:
+    #     node_id: 5
+    #     value: KeyPressed2x
+    #   action: next_page
+    #
+    # A mobile-app notification action (e.g. a button in a phone notification).
+    # - type: event
+    #   event_type: mobile_app_notification_action
+    #   data:
+    #     action: PIXOO_NEXT_PAGE
+    #   action: next_page
