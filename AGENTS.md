@@ -237,6 +237,20 @@ Rules:
   configured, with a single info log. A page that *can* work without HA must
   still handle the no-data states explicitly instead of rendering `NaN`.
 
+### Async render and the frame contract
+
+The render loop `await`s `render()`, so a page may be async and the frame is
+pushed to the display only after the returned promise settles. A rejection is
+logged and the loop survives. Two consequences follow:
+
+- The canvas is cleared before every frame, so a page must draw its complete
+  content on every call and must never rely on pixels left by the previous
+  frame. Because the push waits for the promise, an incomplete canvas can no
+  longer leak to the panel.
+- Because the loop waits, a page must not perform unbounded I/O inside
+  `render`; it blocks the whole rotation. All current pages only touch memory
+  and the local lowdb store.
+
 ### Background GIFs
 
 The render loop draws the active background GIF behind every page that has

@@ -72,7 +72,10 @@ export async function bootApp(options = {}) {
   if (savedState === undefined) delete process.env.PIXOO_STATE_FILE;
   else process.env.PIXOO_STATE_FILE = savedState;
 
-  const app = await createApp(loaded);
+  const app = await createApp(loaded, options.pagesDir ? { pagesDir: options.pagesDir } : {});
+  // A test needs this to subscribe to the preview bus before the first frame
+  // is pushed.
+  if (options.beforeStart) await options.beforeStart(app);
   const handle = await app.start();
   const address = handle.address;
   const port = typeof address === 'object' ? address.port : loaded.server.port;

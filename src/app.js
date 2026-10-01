@@ -18,10 +18,11 @@ import { loadPages } from '#pages/loader.js';
 import { createServer } from './server/index.js';
 
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const pagesDir = path.join(rootDir, 'pages');
+const defaultPagesDir = path.join(rootDir, 'pages');
 const DEFAULT_GIF_DURATION = 60 * 1000;
 
-export async function createApp(config) {
+// `options.pagesDir` exists so a test can supply a synthetic pages directory.
+export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
   const log = createLogger();
   const state = await createState(config.stateFile);
   const backgrounds = createBackgroundRegistry({
@@ -131,7 +132,7 @@ export async function createApp(config) {
     }
   }
 
-  function runFrame() {
+  async function runFrame() {
     if (stopped) return;
     const page = currentPage();
 
@@ -156,8 +157,11 @@ export async function createApp(config) {
     drawBackground(page);
 
     if (page.definition.render) {
+      // The frame is pushed only after render() settles, so a page may be
+      // async and still never tear a frame (clear + background without the
+      // overlay would otherwise reach the panel while the page awaits).
       try {
-        const result = page.definition.render({
+        await page.definition.render({
           frame,
           action,
           entities: state.entities,
@@ -174,15 +178,6 @@ export async function createApp(config) {
           },
           log: createLogger(`page:${page.name}`),
         });
-        // A page may be async; a rejection must not become an unhandled
-        // rejection that kills the loop.
-        if (result && typeof result.catch === 'function') {
-          result.catch((error) => {
-            log.error(
-              `page "${page.name}" render failed: ${error?.message ?? error}`,
-            );
-          });
-        }
       } catch (error) {
         log.error(
           `page "${page.name}" render failed: ${error?.message ?? error}`,
@@ -190,17 +185,25 @@ export async function createApp(config) {
       }
     }
 
+    // stop() may run while a render is in flight: nothing may be pushed or
+    // scheduled afterwards.
+    if (stopped) return;
+
     const started = Date.now();
-    const pushed = display.push(
-      context.getImageData(0, 0, resolution.x, resolution.y),
-    );
-    Promise.resolve(pushed).then(() => {
-      const elapsed = Date.now() - started;
-      const delay = Math.max(0, frameTime - elapsed);
-      timer = setTimeout(runFrame, delay);
-      if (timer.unref) timer.unref();
-      frame++;
-    });
+    try {
+      await display.push(
+        context.getImageData(0, 0, resolution.x, resolution.y),
+      );
+    } catch (error) {
+      log.error(`display push failed: ${error?.message ?? error}`);
+    }
+    if (stopped) return;
+
+    const elapsed = Date.now() - started;
+    const delay = Math.max(0, frameTime - elapsed);
+    timer = setTimeout(runFrame, delay);
+    if (timer.unref) timer.unref();
+    frame++;
   }
 
   const app = {
