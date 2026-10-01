@@ -5,10 +5,10 @@
 # Usage:  bash scripts/deploy.sh
 #
 # Pulls the latest main and reinstalls dependencies only when package.json or
-# package-lock.json changed. The modular version is not finished yet and is not
-# registered in pm2, so this script only updates code and dependencies; as soon
-# as a pm2 process named $APP exists it is restarted and verified as well.
-# .env (secrets) and db.json (runtime state) on the server are never touched.
+# package-lock.json changed. The modular version is the live service: the pm2
+# process $APP is restarted and verified after every deploy (GET /, the /stream
+# WebSocket handshake and the error log). .env (secrets) and db.json (runtime
+# state) on the server are never touched.
 set -euo pipefail
 
 APP=pixoo64-streamer
@@ -18,29 +18,29 @@ PORT=5000
 cd "$DIR"
 
 if [ -n "$(git status --porcelain)" ]; then
-  echo "[deploy] WARNUNG: Arbeitsverzeichnis nicht sauber:"
+  echo "[deploy] WARNING: working directory is not clean:"
   git status --short
-  echo "[deploy] Abbruch - erst klaeren, sonst geht der Stand verloren."
+  echo "[deploy] Aborting - resolve this first, otherwise the state will be lost."
   exit 2
 fi
 
 BEFORE_HEAD=$(git rev-parse --short HEAD)
 LOCK_BEFORE=$(sha256sum package-lock.json | cut -d' ' -f1)
 
-echo "[deploy] HEAD vorher: $BEFORE_HEAD"
+echo "[deploy] HEAD before: $BEFORE_HEAD"
 git pull --ff-only
 AFTER_HEAD=$(git rev-parse --short HEAD)
-echo "[deploy] HEAD nachher: $AFTER_HEAD"
+echo "[deploy] HEAD after: $AFTER_HEAD"
 
 LOCK_AFTER=$(sha256sum package-lock.json | cut -d' ' -f1)
 if [ "$LOCK_BEFORE" != "$LOCK_AFTER" ]; then
-  echo "[deploy] Dependencies geaendert -> npm ci --omit=dev"
+  echo "[deploy] Dependencies changed -> npm ci --omit=dev"
   npm ci --omit=dev
 else
-  echo "[deploy] Dependencies unveraendert - kein npm install"
+  echo "[deploy] Dependencies unchanged - no npm install"
 fi
 
-# Die modulare Version verlangt Node >= 22.9 (--env-file-if-exists, engines).
+# The modular version requires Node >= 22.9 (--env-file-if-exists, engines).
 REQUIRED_MAJOR=22
 REQUIRED_MINOR=9
 NODE_V=$(node -v)
@@ -48,16 +48,16 @@ NODE_MAJOR=$(echo "$NODE_V" | sed -E 's/^v([0-9]+)\..*/\1/')
 NODE_MINOR=$(echo "$NODE_V" | sed -E 's/^v[0-9]+\.([0-9]+)\..*/\1/')
 if [ "$NODE_MAJOR" -lt "$REQUIRED_MAJOR" ] ||
    { [ "$NODE_MAJOR" -eq "$REQUIRED_MAJOR" ] && [ "$NODE_MINOR" -lt "$REQUIRED_MINOR" ]; }; then
-  echo "[deploy] HINWEIS: Node $NODE_V ist aelter als $REQUIRED_MAJOR.$REQUIRED_MINOR (engines)."
-  echo "[deploy]          Code und Dependencies sind aktuell, starten laesst sich die App hier nicht."
+  echo "[deploy] NOTE: Node $NODE_V is older than $REQUIRED_MAJOR.$REQUIRED_MINOR (engines)."
+  echo "[deploy]       Code and dependencies are up to date, but the app cannot start here."
 fi
 
 if ! pm2 jlist | python3 -c "
 import json,sys
 sys.exit(0 if any(p['name'] == '$APP' for p in json.load(sys.stdin)) else 1)
 "; then
-  echo "[deploy] $APP ist noch nicht in pm2 registriert - nur Code/Dependencies aktualisiert."
-  echo "[deploy] fertig: $AFTER_HEAD."
+  echo "[deploy] $APP is not registered in pm2 yet - only code/dependencies updated."
+  echo "[deploy] done: $AFTER_HEAD."
   exit 0
 fi
 
@@ -78,7 +78,7 @@ echo "[deploy] pm2 status: $STATUS"
 
 NEW_ERR=$(tail -n +$((BEFORE_ERR + 1)) "$ERR_LOG" 2>/dev/null | head -10)
 if [ -n "$NEW_ERR" ]; then
-  echo "[deploy] FEHLER im error-Log nach dem Neustart:"
+  echo "[deploy] ERROR in the error log after restart:"
   echo "$NEW_ERR"
   exit 3
 fi
@@ -86,7 +86,7 @@ fi
 INDEX_CODE=$(curl -s -o /tmp/deploy-pixoo-index.html -w '%{http_code}' -m 10 "http://127.0.0.1:$PORT/" || echo 000)
 echo "[deploy] GET / -> $INDEX_CODE"
 if [ "$INDEX_CODE" != "200" ]; then
-  echo "[deploy] FEHLER: Virtuelle Anzeige antwortet nicht."
+  echo "[deploy] ERROR: virtual display is not responding."
   exit 4
 fi
 
@@ -94,13 +94,13 @@ WS_CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 5 \
   -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
   -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
   "http://127.0.0.1:$PORT/stream" 2>/dev/null || true)
-echo "[deploy] WS /stream -> ${WS_CODE:-keine Antwort}"
+echo "[deploy] WS /stream -> ${WS_CODE:-no response}"
 case "${WS_CODE:-}" in
   101*) ;;
   *)
-    echo "[deploy] FEHLER: WebSocket /stream antwortet nicht (101 erwartet)."
+    echo "[deploy] ERROR: WebSocket /stream is not responding (101 expected)."
     exit 5
     ;;
 esac
 
-echo "[deploy] fertig: $AFTER_HEAD laeuft, error-Log sauber, Anzeige und Stream antworten."
+echo "[deploy] done: $AFTER_HEAD is running, error log clean, display and stream respond."

@@ -6,6 +6,19 @@ function toList(value) {
   return Array.isArray(value) ? value : [value];
 }
 
+// Subset match used by event `data` and by the state trigger's `attributes`.
+// Every listed key must equal the target's value; nested objects are matched
+// recursively. A missing key never matches.
+function isSubset(data, expected) {
+  if (!expected) return true;
+  return Object.entries(expected).every(([key, value]) => {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      return isSubset(data?.[key] ?? {}, value);
+    }
+    return data?.[key] === value;
+  });
+}
+
 function matchesValue(list, value) {
   if (list === null) return true;
   return list.includes(value);
@@ -33,6 +46,13 @@ export function matchStateTrigger(trigger, entity, previous) {
   const value = currentValue(trigger, entity);
   if (value === undefined) return null;
 
+  // `attributes` narrows a gesture that lives in one attribute (`event_type`)
+  // with a second attribute (`direction`). A missing listed attribute never
+  // matches, exactly like the `attribute` key itself.
+  if (trigger.attributes && !isSubset(entity.attributes ?? {}, trigger.attributes)) {
+    return null;
+  }
+
   const to = toList(trigger.to);
   if (!matchesValue(to, value)) return null;
 
@@ -56,16 +76,6 @@ export function matchStateTrigger(trigger, entity, previous) {
     previous.last_changed !== entity.last_changed ||
     previous.last_updated !== entity.last_updated;
   return changed ? value : null;
-}
-
-function isSubset(data, expected) {
-  if (!expected) return true;
-  return Object.entries(expected).every(([key, value]) => {
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      return isSubset(data?.[key] ?? {}, value);
-    }
-    return data?.[key] === value;
-  });
 }
 
 export function matchEventTrigger(trigger, event) {

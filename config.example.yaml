@@ -130,6 +130,22 @@ control:
       attribute: event_type
       to: [single, toggle]
       action: select
+    # A turn reports `event_type: brightness_step` and its direction in a
+    # second attribute: `attributes` is an optional subset match that narrows
+    # `to`/`from` by the entity's other attributes. Only the matching direction
+    # fires, so a turn up maps to `right` and a turn down to `left`.
+    - type: state
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
+      to: [brightness_step]
+      attributes: { direction: up }
+      action: right
+    - type: state
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
+      to: [brightness_step]
+      attributes: { direction: down }
+      action: left
     - type: state
       entity: event.knob_1_pixoo_action
       attribute: event_type

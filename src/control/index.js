@@ -13,16 +13,27 @@ export function createControl({ config, db, state, pageCount, log, onPageChange 
   const lastFired = new Map();
   const previous = new Map();
 
-  async function fire(index, trigger) {
+  // The debounce window is shared by every trigger of the same input source,
+  // not by trigger index: one physical gesture can arrive as several triggers
+  // (a knob turn emits `brightness_step` plus a `direction` attribute, or a
+  // follow-up gesture milliseconds later), so keying per input collapses such a
+  // burst into one action. This restores the legacy behaviour, which kept a
+  // single timestamp per input device.
+  function debounceKey(trigger) {
+    return trigger.type === 'event' ? `event:${trigger.event_type}` : `state:${trigger.entity}`;
+  }
+
+  async function fire(trigger) {
     const debounce = trigger.debounce ?? globalDebounce;
+    const key = debounceKey(trigger);
     const now = Date.now();
-    if (debounce > 0 && lastFired.has(index)) {
-      if (now - lastFired.get(index) < debounce) {
-        logger.debug(`trigger ${index} ignored (debounce)`);
+    if (debounce > 0 && lastFired.has(key)) {
+      if (now - lastFired.get(key) < debounce) {
+        logger.debug(`trigger for ${key} ignored (debounce)`);
         return;
       }
     }
-    lastFired.set(index, now);
+    lastFired.set(key, now);
     await dispatcher.dispatch(trigger);
   }
 
@@ -47,7 +58,7 @@ export function createControl({ config, db, state, pageCount, log, onPageChange 
       }
       const fired = matchStateTrigger(trigger, entity, previous.get(trigger.entity));
       if (fired !== null) {
-        await fire(index, trigger);
+        await fire(trigger);
       }
     }
     for (const [entityId, value] of snapshot) {
@@ -60,7 +71,7 @@ export function createControl({ config, db, state, pageCount, log, onPageChange 
       const trigger = triggers[index];
       if (trigger.type !== 'event') continue;
       if (matchEventTrigger(trigger, event) !== null) {
-        await fire(index, trigger);
+        await fire(trigger);
       }
     }
   }

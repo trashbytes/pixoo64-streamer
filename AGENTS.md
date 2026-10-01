@@ -145,6 +145,7 @@ control:
       attribute: event_type # optional: match this attribute instead of state
       to: [single, toggle]  # string or list; omit to match any value
       from: [idle]          # optional
+      attributes: { direction: up } # optional subset match on other attributes
       action: select
       on: change            # 'change' (default) or 'any' — see below
       debounce: 800         # optional per-trigger override
@@ -160,6 +161,19 @@ control:
   instead of `entity.state`. A missing attribute never matches. Needed for
   `event.*` entities, whose state is `unknown` and whose action lives in
   `event_type`.
+- `attributes` (optional) is a subset match on the entity's other attributes, so
+  a gesture in one attribute can be narrowed by another (the knob turn reports
+  `event_type: brightness_step` plus `direction: up|down`; only the `up` trigger
+  fires). Every listed key must match, nested objects recursively. A missing
+  listed attribute never matches. This is the same subset rule as an event
+  trigger's `data`.
+- The debounce window is per **input source**, not per trigger: state triggers
+  share one window keyed by `entity`, event triggers one keyed by `event_type`.
+  One physical gesture can arrive as several triggers (a knob turn emits
+  `brightness_step` and, hundreds of milliseconds later, a follow-up gesture), so
+  a burst from one device produces a single action — this is the legacy
+  behaviour, which kept one timestamp per input. A trigger's own `debounce`
+  still overrides `control.debounce`, and `debounce: 0` never suppresses.
 - `on: change` (default) fires when the entity's state **or** its
   `last_changed` / `last_updated` timestamp changes. `on: any` re-evaluates the
   trigger on every Home Assistant update (legacy behaviour; needed for sensors

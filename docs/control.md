@@ -39,6 +39,7 @@ Fires when a Home Assistant entity is updated. Fields:
 | `type` | `"state"` | yes | Selects the state trigger. |
 | `entity` | `string` | yes | The `entity_id` to watch. |
 | `attribute` | `string` | no | Match against this attribute instead of the state. |
+| `attributes` | `object` | no | Subset match on the entity's other attributes. |
 | `to` | `string \| string[]` | no | Match the entity's new value. Omitted matches any. |
 | `from` | `string \| string[]` | no | Match the entity's previous value. Omitted matches any. |
 | `on` | `"change" \| "any"` | no | When to fire. Default `"change"`. |
@@ -64,6 +65,25 @@ never matches — it does not throw:
   to: [single, toggle]
   action: select
 ```
+
+`attributes` is an optional **subset match** on the entity's other attributes,
+so a gesture that lives in one attribute can be narrowed by another. A turn on
+the author's knob reports `event_type: brightness_step` plus `direction: up` or
+`direction: down`; only the listed direction fires:
+
+```yaml
+- type: state
+  entity: event.knob_1_pixoo_action
+  attribute: event_type
+  to: [brightness_step]
+  attributes: { direction: up }   # -> action right
+  action: right
+```
+
+Every listed key must match, and nested objects are compared recursively. A
+missing listed attribute never matches (the same rule as `attribute`), so a
+trigger that names `direction` does not fire for a gesture that has no direction.
+A trigger without `attributes` keeps firing for every value.
 
 ### `type: event`
 
@@ -116,12 +136,19 @@ only on transitions out of `idle`.
 
 ### Debouncing
 
-Each trigger has a debounce window. The effective value is the trigger's own
-`debounce` if present, otherwise `control.debounce` (default `1000` ms). When a
-trigger fires, its index is remembered; a second match for the same trigger
-within the window is ignored and logged as `ignored (debounce)`. The window is
-counted per trigger (per list index), not per entity, so two triggers on the same
-entity debounce independently. A debounce of `0` disables it.
+The debounce window belongs to the **input source**, not to a trigger. State
+triggers share one window keyed by `entity`; event triggers share one keyed by
+`event_type`. The effective value is the firing trigger's own `debounce` if
+present, otherwise `control.debounce` (default `1000` ms). When a trigger fires,
+its input key is remembered; a later match from the same input within the window
+is ignored and logged as `ignored (debounce)`. A debounce of `0` disables it.
+
+One physical gesture can arrive as several triggers: a knob turn emits
+`brightness_step` and, hundreds of milliseconds later, a follow-up gesture with a
+different `event_type`. Keying by input collapses such a burst into a single
+action, which is the legacy behaviour (one timestamp per input device). Two
+triggers on *different* entities (or different event types) keep separate
+windows.
 
 Debouncing protects against devices that emit bursty updates, for example a
 rotary knob that reports the same action several times in a few milliseconds.
@@ -199,6 +226,19 @@ control:
       attribute: event_type
       to: [single, toggle]
       action: select
+    # A turn carries its direction in a second attribute.
+    - type: state
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
+      to: [brightness_step]
+      attributes: { direction: up }
+      action: right
+    - type: state
+      entity: event.knob_1_pixoo_action
+      attribute: event_type
+      to: [brightness_step]
+      attributes: { direction: down }
+      action: left
     - type: state
       entity: event.knob_1_pixoo_action
       attribute: event_type

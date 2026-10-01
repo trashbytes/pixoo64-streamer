@@ -36,6 +36,12 @@ function eventEntity(id, eventType, ts = 1) {
   return entity(id, 'unknown', ts, { event_type: eventType });
 }
 
+// A turn on the ZHA knob reports the gesture and its direction in two separate
+// attributes: `event_type: brightness_step` plus `direction: up|down`.
+function knobTurn(id, direction, ts = 1) {
+  return entity(id, 'unknown', ts, { event_type: 'brightness_step', direction });
+}
+
 test('state trigger matches a to list', async () => {
   const { control, state } = setup({
     triggers: [
@@ -446,4 +452,235 @@ test('A1 regression: every trigger on one entity sees the same change', async ()
     'sensor.knob_1_pixoo_action': entity('sensor.knob_1_pixoo_action', 'rotate_left', 3),
   });
   assert.equal(state.action, 'left');
+});
+
+// D1: the debounce window belongs to the input source, not to a trigger index.
+// One physical gesture can arrive as several triggers (a burst of different
+// gestures from one device), and the legacy code collapsed that into a single
+// action with one timestamp per input.
+test('D1: two state triggers on one entity share one debounce window', async () => {
+  const { control, state } = setup({
+    debounce: 60_000,
+    triggers: [
+      { type: 'state', entity: 'sensor.knob', to: ['single'], action: 'select', on: 'any' },
+      { type: 'state', entity: 'sensor.knob', to: ['double'], action: 'switch', on: 'any' },
+    ],
+  });
+
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single') });
+  assert.equal(state.action, 'select');
+
+  // The second trigger is on the same entity: it must be suppressed inside the
+  // window even though its own index never fired before.
+  state.action = '';
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'double', 2) });
+  assert.equal(state.action, '');
+});
+
+test('D1: the shared window expires and the second trigger then fires', async () => {
+  const { control, state } = setup({
+    debounce: 5,
+    triggers: [
+      { type: 'state', entity: 'sensor.knob', to: ['single'], action: 'select', on: 'any' },
+      { type: 'state', entity: 'sensor.knob', to: ['double'], action: 'switch', on: 'any' },
+    ],
+  });
+
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'single') });
+  assert.equal(state.action, 'select');
+
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  state.action = '';
+  await control.handleEntities({ 'sensor.knob': entity('sensor.knob', 'double', 2) });
+  assert.equal(state.action, 'switch');
+});
+
+test('D1: triggers on different entities do not share a debounce window', async () => {
+  const { control, state } = setup({
+    debounce: 60_000,
+    triggers: [
+      { type: 'state', entity: 'sensor.knob_a', to: ['single'], action: 'select', on: 'any' },
+      { type: 'state', entity: 'sensor.knob_b', to: ['single'], action: 'switch', on: 'any' },
+    ],
+  });
+
+  await control.handleEntities({ 'sensor.knob_a': entity('sensor.knob_a', 'single') });
+  assert.equal(state.action, 'select');
+
+  state.action = '';
+  await control.handleEntities({ 'sensor.knob_b': entity('sensor.knob_b', 'single') });
+  assert.equal(state.action, 'switch');
+});
+
+test('D1: event triggers are debounced per event type', async () => {
+  const { control, state } = setup({
+    debounce: 60_000,
+    triggers: [
+      { type: 'event', event_type: 'go_next', action: 'select' },
+      { type: 'event', event_type: 'go_next', action: 'switch' },
+    ],
+  });
+
+  await control.handleEvent({ event_type: 'go_next', data: {} });
+  assert.equal(state.action, 'select');
+
+  // Same event type: suppressed by the window even though it is another index.
+  state.action = '';
+  await control.handleEvent({ event_type: 'go_next', data: {} });
+  assert.equal(state.action, '');
+});
+
+test('D1: a different event type is not blocked by another type window', async () => {
+  const { control, state } = setup({
+    debounce: 60_000,
+    triggers: [
+      { type: 'event', event_type: 'go_next', action: 'select' },
+      { type: 'event', event_type: 'go_other', action: 'switch' },
+    ],
+  });
+
+  await control.handleEvent({ event_type: 'go_next', data: {} });
+  assert.equal(state.action, 'select');
+
+  state.action = '';
+  await control.handleEvent({ event_type: 'go_other', data: {} });
+  assert.equal(state.action, 'switch');
+});
+
+// D2: `attributes` narrows the gesture with a second attribute.
+test('D2: attributes match narrows a gesture (hit)', async () => {
+  const { control, state } = setup({
+    triggers: [
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        to: ['brightness_step'],
+        attributes: { direction: 'up' },
+        action: 'right',
+      },
+    ],
+  });
+
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': knobTurn('event.knob_1_pixoo_action', 'up'),
+  });
+  assert.equal(state.action, '');
+  state.action = '';
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': knobTurn('event.knob_1_pixoo_action', 'up', 2),
+  });
+  assert.equal(state.action, 'right');
+});
+
+test('D2: attributes miss does not fire', async () => {
+  const { control, state } = setup({
+    triggers: [
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        to: ['brightness_step'],
+        attributes: { direction: 'up' },
+        action: 'right',
+      },
+    ],
+  });
+
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': knobTurn('event.knob_1_pixoo_action', 'down'),
+  });
+  state.action = '';
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': knobTurn('event.knob_1_pixoo_action', 'down', 2),
+  });
+  assert.equal(state.action, '');
+});
+
+test('D2: a missing listed attribute never matches', async () => {
+  const { control, state } = setup({
+    triggers: [
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        to: ['brightness_step'],
+        attributes: { direction: 'up' },
+        action: 'right',
+      },
+    ],
+  });
+
+  // Same gesture, no `direction` attribute at all.
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity('event.knob_1_pixoo_action', 'brightness_step'),
+  });
+  state.action = '';
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity('event.knob_1_pixoo_action', 'brightness_step', 2),
+  });
+  assert.equal(state.action, '');
+});
+
+test('D2: attributes match recursively on nested values', async () => {
+  const { control, state } = setup({
+    triggers: [
+      {
+        type: 'state',
+        entity: 'sensor.knob',
+        to: ['single'],
+        attributes: { meta: { zone: 'kitchen' }, kind: 'turn' },
+        action: 'select',
+      },
+    ],
+  });
+
+  await control.handleEntities({
+    'sensor.knob': entity('sensor.knob', 'single', 1, {
+      meta: { zone: 'kitchen', extra: 1 },
+      kind: 'turn',
+    }),
+  });
+  assert.equal(state.action, '');
+  state.action = '';
+  await control.handleEntities({
+    'sensor.knob': entity('sensor.knob', 'single', 2, {
+      meta: { zone: 'kitchen', extra: 2 },
+      kind: 'turn',
+    }),
+  });
+  assert.equal(state.action, 'select');
+
+  state.action = '';
+  await control.handleEntities({
+    'sensor.knob': entity('sensor.knob', 'single', 3, {
+      meta: { zone: 'hall' },
+      kind: 'turn',
+    }),
+  });
+  assert.equal(state.action, '');
+});
+
+test('D2: a trigger without attributes still fires for every value', async () => {
+  const { control, state } = setup({
+    triggers: [
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        to: ['brightness_step'],
+        action: 'right',
+      },
+    ],
+  });
+
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': knobTurn('event.knob_1_pixoo_action', 'up'),
+  });
+  assert.equal(state.action, '');
+  state.action = '';
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': knobTurn('event.knob_1_pixoo_action', 'down', 2),
+  });
+  assert.equal(state.action, 'right');
 });
