@@ -1,4 +1,4 @@
-import { definePage } from '#pages/page-kit.js';
+import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
 import { resolution, drawBox, renderText } from '#core/canvas.js';
 
 export default definePage(import.meta.url, {
@@ -13,7 +13,24 @@ export default definePage(import.meta.url, {
     humidity_floor_2: 'sensor.durchschnittsluftfeuchtigkeit_dg',
   },
 
-  render({ entities, settings }) {
+  render({ entities, settings, homeassistant }) {
+    const reason = noDataReason({
+      homeassistant,
+      entities,
+      required: [
+        settings.temp_floor_0,
+        settings.humidity_floor_0,
+        settings.temp_floor_1,
+        settings.humidity_floor_1,
+        settings.temp_floor_2,
+        settings.humidity_floor_2,
+      ],
+    });
+    if (reason) {
+      drawNoData(reason);
+      return;
+    }
+
     drawBox({
       x: 0,
       y: 0,

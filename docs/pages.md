@@ -110,6 +110,59 @@ Pages never touch the canvas directly. They import the drawing helpers from
   — word-wrapped text. `size` selects one of the globally registered fonts.
 - `drawText(...)` — the single-line primitive underneath `renderText`.
 - `pager` — re-exported here as well, so one import supplies everything.
+- `noDataReason(...)` / `drawNoData(...)` — the shared no-data guard, see below.
+
+### No-data messages
+
+A page must never render garbage when its data is not there: `Math.round` of a
+missing state is `NaN`, `new Date(undefined)` is `Invalid Date`, and
+`assets[undefined + '.png']` is a silent miss. The rule is: **guard before
+reading anything**. Call `noDataReason` as the first statement of `render()`,
+before any entity read, `new Date(...)`, `assets[...]` lookup or `Math.round`,
+and return immediately after drawing the message:
+
+```js
+import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
+
+export default definePage(import.meta.url, {
+  requires: 'homeassistant',
+  defaults: { temp_entity: 'sensor.temp' },
+  render({ entities, settings, homeassistant }) {
+    const reason = noDataReason({
+      homeassistant,                       // { configured, connected }
+      entities,
+      required: [settings.temp_entity],    // entities the page cannot work without
+    });
+    if (reason) {
+      drawNoData(reason);
+      return;                              // draw nothing else this frame
+    }
+    // ... the page has every value it needs
+  },
+});
+```
+
+`noDataReason({ homeassistant, entities, required })` returns `null` when the
+page has everything, otherwise one of:
+
+- `{ kind: 'unconfigured' }` — no Home Assistant is configured.
+- `{ kind: 'offline' }` — HA is configured but not connected **and** no required
+  entity has a value yet.
+- `{ kind: 'missing-entity', entity: 'sensor.xyz' }` — the first required entity
+  without a usable value (missing, `unknown` or `unavailable`).
+
+The checks run in that order. A dropped connection does **not** blank the
+display while the last values are still good: if any required entity still has a
+value, `noDataReason` returns `null` and the page renders normally. The
+`missing-entity` reason names the entity, so a typo'd id in `config.yaml` is
+easy to spot and does not look like "Home Assistant is off".
+
+`drawNoData(reason)` draws the centred, wrapped message for a reason and uses no
+assets; a long entity id is drawn at a smaller size rather than overflowing the
+64x64 grid. Only pages that read Home Assistant data need this; a page that can
+work without HA still has to handle the no-data states rather than render `NaN`.
+The three states are deliberately distinct: not configured, configured but
+offline, and entity missing.
 
 Rendering coordinates are whole pixels on the 64x64 grid; smoothing and
 antialiasing are disabled globally so the LED pixels stay crisp.

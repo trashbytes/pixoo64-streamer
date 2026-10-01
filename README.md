@@ -218,6 +218,9 @@ Pixoo received pixel data with the expected colours.
   token, not your password), `PIXOO_HA_IP` (host without scheme or port),
   `PIXOO_HA_PORT` and `PIXOO_HA_PROTOCOL` (`http` or `https`). The connection
   retries forever, so a bad token or host only shows up as repeated warnings.
+- **A page shows `Entity not found`.** The entity id in that page's
+  `config.yaml` is wrong (a typo, or the sensor was renamed); check the id
+  against Home Assistant.
 - **`canvas` fails to install.** Install the native build dependencies listed
   under Requirements, then reinstall (`npm install`) so `canvas` can compile.
 - **Port already in use.** Another process owns the port. Set a different

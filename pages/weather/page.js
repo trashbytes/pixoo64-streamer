@@ -1,4 +1,4 @@
-import { definePage } from '#pages/page-kit.js';
+import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
 import { resolution, drawBox, drawAsset, renderText, pager } from '#core/canvas.js';
 
 // How long before the right column swaps between humidity and forecast (ms).
@@ -26,7 +26,22 @@ export default definePage(import.meta.url, {
     }
   },
 
-  async render({ frame, framerate, entities, settings, assets, store }) {
+  async render({ frame, framerate, entities, settings, assets, store, homeassistant }) {
+    const reason = noDataReason({
+      homeassistant,
+      entities,
+      required: [
+        settings.weather_entity,
+        settings.forecast_entity,
+        settings.temp_outside_entity,
+        settings.humidity_outside_entity,
+      ],
+    });
+    if (reason) {
+      drawNoData(reason);
+      return;
+    }
+
     const frameTime = 1000 / (framerate || 5);
     const framesBetweenSwaps = DISPLAY_SWAP_MS / frameTime;
     let display = store.get('display', 0);
@@ -57,9 +72,11 @@ export default definePage(import.meta.url, {
     const averageTempInside = Math.round(entities[settings.temp_inside_entity]?.state);
     const tempOutside = Math.round(entities[settings.temp_outside_entity]?.state);
 
-    if (entities[settings.window_entity]?.state == 'on') {
+    // The window entity is optional: a missing one just means no window icon.
+    const windowState = entities[settings.window_entity]?.state;
+    if (windowState == 'on') {
       drawAsset(assets['window-open.png'], resolution.x / 2 - 2, 1);
-    } else {
+    } else if (windowState !== undefined && windowState !== null && windowState !== '') {
       drawAsset(assets['window-closed.png'], resolution.x / 2 - 2, 2);
     }
 

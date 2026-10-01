@@ -103,6 +103,46 @@ test('POST /api/action with next_page switches the page', async (t) => {
   assert.equal((await statusOf(app.port)).activePage, 'clock');
 });
 
+test('a page renders a message, not garbage, when Home Assistant drops', async (t) => {
+  const app = await bootApp();
+  t.after(() => app.stop());
+
+  await waitFor(() => app.app.homeassistant.status().connected);
+
+  // Advance to the weather page (gifs -> clock -> weather). It requires HA and
+  // starts with no entities, so it draws a no-data message instead of NaN.
+  await app.app.injectAction('next_page');
+  await app.app.injectAction('next_page');
+  await waitFor(async () => (await statusOf(app.port)).activePage === 'weather');
+
+  const client = collectFrames(app.port);
+  t.after(() => client.close());
+
+  const beforeFrames = await client.waitForFrames(3);
+  const before = beforeFrames[beforeFrames.length - 1];
+  assert.equal(before.length, 64 * 64 * 4);
+  assert.equal([...before].some((value) => value !== 0), true, 'frame is blank');
+
+  // Drop the mock Home Assistant. The entities never arrived, so the page must
+  // switch to the offline message rather than keep a stale/garbage frame.
+  await app.ha.close();
+  const framesAtClose = client.frames.length;
+
+  await waitFor(() => !app.app.homeassistant.status().connected);
+  const offline = await waitFor(async () => {
+    const latest = client.frames[client.frames.length - 1];
+    if (client.frames.length <= framesAtClose || !latest) return null;
+    return !Buffer.from(latest).equals(Buffer.from(before)) ? latest : null;
+  });
+  assert.equal([...offline].some((value) => value !== 0), true, 'offline frame is blank');
+
+  // The process survived: the server still answers and the page is still weather.
+  const status = await statusOf(app.port);
+  assert.equal(status.activePage, 'weather');
+  assert.equal(status.homeassistant.configured, true);
+  assert.equal(status.homeassistant.connected, false);
+});
+
 test('GET /health and GET /api/pages answer as documented', async (t) => {
   const app = await bootApp();
   t.after(() => app.stop());

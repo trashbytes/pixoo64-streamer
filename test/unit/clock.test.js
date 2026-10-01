@@ -110,7 +110,7 @@ test('the clock renders with the homeassistant source', () => {
   assert.equal([...snapshot()].some((value) => value !== 0), true);
 });
 
-test('the clock draws nothing when the time source has no data', () => {
+test('the clock draws a no-data message when the HA time source has no data', () => {
   clear();
   clock.render({
     action: '',
@@ -122,6 +122,7 @@ test('the clock draws nothing when the time source has no data', () => {
     },
     assets: {},
     store: fakeStore({ watchface: 0 }),
+    homeassistant: { configured: true, connected: true },
   });
-  assert.equal(snapshot().every((value) => value === 0), true);
+  assert.equal([...snapshot()].some((value) => value !== 0), true);
 });

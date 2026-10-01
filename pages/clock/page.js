@@ -1,4 +1,4 @@
-import { definePage } from '#pages/page-kit.js';
+import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
 import { resolution, context, drawBox, drawAsset, renderText } from '#core/canvas.js';
 import { readTime } from '#core/time.js';
 
@@ -44,7 +44,7 @@ export default definePage(import.meta.url, {
     }
   },
 
-  async render({ action, entities, settings, assets, store }) {
+  async render({ action, entities, settings, assets, store, homeassistant }) {
     let watchface = store.get('watchface', 0);
     if (action === 'left') {
       watchface--;
@@ -56,10 +56,22 @@ export default definePage(import.meta.url, {
     }
     const view = ((watchface % 3) + 3) % 3;
 
-    // No usable time means no data: render nothing for this frame instead of
-    // falling back to ':' or NaN.
+    // Only the homeassistant time source depends on entities. readTime()
+    // returning null is exactly the "no data" condition, so reuse it instead of
+    // duplicating the entity check. The system source needs nothing.
     const now = readTime({ settings, entities });
-    if (!now) return;
+    if (!now) {
+      if ((settings.time_source ?? 'system') === 'homeassistant') {
+        drawNoData(
+          noDataReason({
+            homeassistant,
+            entities,
+            required: [settings.time_entity, settings.date_entity],
+          }) ?? { kind: 'offline' },
+        );
+      }
+      return;
+    }
 
     switch (view) {
       case 0: {
