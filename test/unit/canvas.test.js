@@ -12,6 +12,7 @@ import {
   renderText,
   drawAsset,
 } from '#core/canvas.js';
+import { assertSameFrame } from '../helpers/frame-assert.js';
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -55,7 +56,7 @@ test('renderText is deterministic for the same input', () => {
   renderText({ text: '12:34', x: 2, y: 2, size: 8, color: '#fff' });
   const second = snapshot();
 
-  assert.deepEqual(first, second);
+  assertSameFrame(first, second, 'renderText is deterministic');
 });
 
 test('drawAsset places an image at the given coordinates', async () => {
@@ -68,7 +69,7 @@ test('drawAsset places an image at the given coordinates', async () => {
   clear();
   drawAsset(image, 20, 20);
   const second = snapshot();
-  assert.deepEqual(first, second);
+  assertSameFrame(first, second, 'drawAsset is deterministic');
 
   // Something was actually drawn in that region.
   assert.equal(

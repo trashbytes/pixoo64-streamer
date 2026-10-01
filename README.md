@@ -37,7 +37,9 @@ preview-only mode, so you can develop pages without hardware.
 - **Node.js >= 22.9** (ES modules, `--env-file-if-exists`).
 - A **Divoom Pixoo64** reachable on your local network (optional; without it the
   app runs preview-only).
-- A **Home Assistant** instance and a **long-lived access token**.
+- A **Home Assistant** instance and a **long-lived access token** (optional;
+  with neither configured the app still runs preview-only and serves the pages
+  that do not need Home Assistant).
 - On a bare Linux box, the `canvas` package needs its usual native build
   dependencies (a C/C++ toolchain plus `pkg-config`, `cairo`, `pango`, `jpeg`,
   `giflib` and `librsvg` development headers). On Debian/Ubuntu that is
@@ -56,9 +58,10 @@ npm start
 
 Then open <http://localhost:5000/> in a browser to see the virtual screen.
 
-The only strictly required value is `PIXOO_HA_TOKEN`. A missing
-`display.pixoo.host` simply disables the hardware driver, so the app starts in
-preview-only mode.
+`PIXOO_HA_TOKEN` is required only when you point the app at Home Assistant
+(`PIXOO_HA_IP`); with neither set it runs preview-only and skips the pages that
+need Home Assistant. A missing `display.pixoo.host` simply disables the hardware
+driver, so the app starts in preview-only mode.
 
 ## Configuration
 

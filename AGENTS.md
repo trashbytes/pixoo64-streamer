@@ -52,6 +52,8 @@ src/
     state.js          lowdb persistence and the per-page stores.
     log.js            Leveled logger ([pixoo64] prefix, English messages).
     pager.js          Positive modulo helper.
+    time.js           The single wall-clock/timezone reader (clock + schedule).
+    rotation.js       Timer-driven page advance, with per-page durations.
   display/
     index.js          Display manager: frame fan-out, active gating.
     pixoo.js          Pixoo64 driver (connect, retry, white balance, push).
@@ -64,7 +66,7 @@ src/
     actions.js        Action dispatch (global actions + page actions).
   pages/
     loader.js         Discovers pages/*/page.js, loads config.yaml + assets.
-    page-kit.js       definePage() used by every page.
+    page-kit.js       definePage() plus the noDataReason()/drawNoData() guard.
   server/
     index.js          Fastify instance: preview, /stream, JSON API.
     public/index.html The virtual screen.
@@ -117,7 +119,7 @@ preview-only. That is the normal development mode.
 | Variable | Meaning |
 | --- | --- |
 | `PIXOO_CONFIG` | Path to the YAML config (default `./config.yaml`). |
-| `PIXOO_HA_TOKEN` | **Required.** Home Assistant long-lived access token. |
+| `PIXOO_HA_TOKEN` | Home Assistant long-lived access token. Required only when `homeassistant.host` is set. |
 | `PIXOO_HA_IP`, `PIXOO_HA_PROTOCOL`, `PIXOO_HA_PORT` | HA connection overrides. |
 | `PIXOO_IP` | Pixoo host. Empty string disables the hardware driver. |
 | `PIXOO_TIMEOUT`, `PIXOO_RECONNECT_DELAY` | Pixoo timings (ms). |
@@ -303,7 +305,9 @@ analogue watch face ticks.
   must use the same page-advance path as the `next_page` action, and **any
   manual page change resets the timer** — otherwise a knob press is undone
   seconds later. The gifs page rotates its background every `gifDuration`
-  independently; document that interaction.
+  independently, so a rotation interval shorter than `gifDuration` means the
+  background never visibly changes while the page is up; the README section
+  *"The pages change on their own every N seconds"* documents the interaction.
 - Driver failures must never crash the render loop: mark the device offline and
   retry after `display.pixoo.reconnectDelay`.
 
@@ -343,6 +347,14 @@ minute.
 - Unit tests cover config loading/validation/precedence, the control engine
   (state and event triggers, `to`/`from`, `on`, debounce, page shifts), the page
   loader, the drawing helpers and the display gating.
+- `test/unit/time.test.js` covers the timezone-aware wall-clock reader and the
+  schedule window (midnight wrap, inclusivity).
+- `test/unit/clock.test.js` covers the clock page's system and Home Assistant
+  time sources, including the ticking analogue face.
+- `test/unit/no-data.test.js` covers the `noDataReason()` guard (unconfigured,
+  offline, missing entity) and that guarded pages draw only the message.
+- `test/unit/rotation.test.js` covers the timer-driven rotation: per-page
+  durations, the `only` allowlist and the manual-change reset.
 - Integration tests boot the whole app and assert: frames arrive on `/stream`;
   a state change switches the page; an HA event switches the page;
   `POST /api/action` works; the mock Pixoo received pixel data with the expected

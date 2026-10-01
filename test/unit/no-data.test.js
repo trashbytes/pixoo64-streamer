@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { context, resolution, clear } from '#core/canvas.js';
+import { assertSameFrame } from '../helpers/frame-assert.js';
 import { noDataReason, drawNoData } from '#pages/page-kit.js';
 import temps from '../../pages/temps/page.js';
 import weather from '../../pages/weather/page.js';
@@ -165,7 +166,7 @@ test('temps without Home Assistant draws only the message, never NaN', () => {
     homeassistant: { configured: false, connected: false },
   });
   const render = snapshot();
-  assert.deepEqual(render, expectedMessage(reason));
+  assertSameFrame(render, expectedMessage(reason), 'temps without HA');
   assert.equal([...render].some((value) => value !== 0), true);
 });
 
@@ -192,6 +193,6 @@ test('weather without Home Assistant draws only the message, never NaN', async (
     homeassistant: { configured: false, connected: false },
   });
   const render = snapshot();
-  assert.deepEqual(render, expectedMessage(reason));
+  assertSameFrame(render, expectedMessage(reason), 'weather without HA');
   assert.equal([...render].some((value) => value !== 0), true);
 });

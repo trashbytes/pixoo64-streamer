@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { context, resolution, clear } from '#core/canvas.js';
+import { assertSameFrame } from '../helpers/frame-assert.js';
 import clock from '../../pages/clock/page.js';
 
 // Runs fn with the global clock frozen at `instant`, so a page that reads the
@@ -80,7 +81,10 @@ test('the analogue watch face ticks with a non-zero second hand', () => {
   // 12:00:30 -> the second hand has moved half a minute, so the pixels differ.
   const atThirty = renderAt('2024-06-15T10:00:30Z');
 
-  assert.notDeepEqual(atZero, atThirty);
+  assert.throws(
+    () => assertSameFrame(atZero, atThirty, 'second hand'),
+    'the second hand must change the drawing',
+  );
 
   // The two instants share the same minute, so the difference is the second
   // hand only: a non-zero seconds value must actually change the drawing.
