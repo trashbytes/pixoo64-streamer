@@ -166,29 +166,35 @@ export default definePage(import.meta.url, {
     const day = date.toLocaleDateString('de-DE', { day: 'numeric' });
     const weekday = date.toLocaleDateString('de-DE', { weekday: 'short' });
 
-    // Strip view state: rotation advances on a timer, `select` on demand.
+    // Strip view state: rotation advances on a wall-clock timer, `select` on
+    // demand. A timestamp rather than a frame counter, because `frame` restarts
+    // at 0 with the process while the stored value does not.
     const rotation = on(settings.strip_rotation, true);
     const stripSeconds = Math.max(1, seconds(settings.strip_seconds, 12));
     // The stored view survives a restart, so `strip_view` only seeds the first
-    // run. `frame` restarts at 0 with the process, so a stored frame from a
-    // previous run must never hold the countdown back.
+    // run.
     let stripView =
       store.get('stripView', undefined) ??
       Math.max(0, VIEWS.indexOf(settings.strip_view ?? 'days'));
     stripView = pager(stripView, VIEWS.length);
-    let stripFrame = Math.min(Number(store.get('stripFrame', frame)) || 0, frame);
-    const framesPerView = stripSeconds * (framerate || 5);
-    if (rotation && frame - stripFrame >= framesPerView) {
+    const now = Date.now();
+    let stripAt = Number(store.get('stripAt', 0)) || 0;
+    if (stripAt === 0) {
+      // First run after the feature was added: start the countdown without
+      // flipping away from the configured view right away.
+      stripAt = now;
+      await store.set('stripAt', stripAt);
+    } else if (rotation && now - stripAt >= stripSeconds * 1000) {
       stripView = pager(stripView + 1, VIEWS.length);
-      stripFrame = frame;
+      stripAt = now;
       await store.set('stripView', stripView);
-      await store.set('stripFrame', stripFrame);
+      await store.set('stripAt', stripAt);
     }
     if (action === 'select') {
       stripView = pager(stripView + 1, VIEWS.length);
-      stripFrame = frame;
+      stripAt = now;
       await store.set('stripView', stripView);
-      await store.set('stripFrame', stripFrame);
+      await store.set('stripAt', stripAt);
     }
 
     const averageTempInside = Math.round(entities[settings.temp_inside_entity]?.state);
