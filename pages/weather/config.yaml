@@ -10,3 +10,11 @@ settings:
   humidity_outside_entity: sensor.outside_humidity
   temp_inside_entity: sensor.durchschnittstemperatur_eg
   window_entity: binary_sensor.fenster_oder_tur_offen
+  radar_entity: sensor.home_radar_precipitation_now
+  timezone: Europe/Berlin
+  strip_view: days
+  strip_rotation: true
+  strip_seconds: 12
+  rain_alert: true
+  rain_alert_show: 4
+  rain_alert_hide: 8
