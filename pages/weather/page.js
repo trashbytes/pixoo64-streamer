@@ -1,6 +1,7 @@
 import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
 import { resolution, drawBox, drawAsset, drawText, renderText, pager } from '#core/canvas.js';
 import { RAIN_THRESHOLD, readNowcast, timingLabel } from './rain.js';
+import { readHourly, range } from './temp.js';
 
 // How long before the right column swaps between humidity and forecast (ms).
 const DISPLAY_SWAP_MS = 10 * 1000;
@@ -8,8 +9,9 @@ const DISPLAY_SWAP_MS = 10 * 1000;
 const FORECAST_COUNT = 4;
 
 // The two views of the bottom strip.
-const VIEWS = ['days', 'rain'];
+const VIEWS = ['days', 'rain', 'temp'];
 const VIEW_DAYS = 0;
+const VIEW_RAIN = 1;
 
 const RAIN_BUCKET_COUNT = 12;
 const RAIN_BAR_WIDTH = 4;
@@ -43,27 +45,47 @@ function rainBarColor(mm, index) {
   return '#bfe6ff';
 }
 
-function drawRainView(entity, timezone) {
+function temperatureColor(value) {
+  if (value < 0) return '#7fd3ff';
+  if (value < 10) return '#ffe0a0';
+  return '#ff8a5c';
+}
+
+// The kind of precipitation the radar series carries. The radar value has no
+// phase of its own, so the current weather condition names it.
+function precipitationLabel(condition) {
+  const state = typeof condition === 'string' ? condition : '';
+  if (state.includes('snow')) return 'SCHNEE';
+  if (state.includes('hail')) return 'HAGEL';
+  return 'REGEN';
+}
+
+// Two labels share the 64 px label row. Drawn with drawText, not renderText:
+// renderText derives the wrap width from the x coordinate for right-aligned
+// text, so a label containing a space would stack its words into two rows.
+// When the two labels would touch, the timing loses its prefix.
+function drawStripLabels({ left, leftColor, right, rightColor = '#999' }) {
+  const baseline = 38;
+  drawText({ text: left, x: 2, y: baseline, size: 6, color: leftColor });
+  if (!right) return;
+  const leftWidth = Math.round(drawText({ mode: 'measure', text: left, size: 6 }).width);
+  let text = right;
+  let width = Math.round(drawText({ mode: 'measure', text, size: 6 }).width);
+  if (leftWidth + 1 + width > resolution.x - 4) {
+    text = right.slice(right.indexOf(' ') + 1);
+    width = Math.round(drawText({ mode: 'measure', text, size: 6 }).width);
+  }
+  drawText({ text, x: resolution.x - 2 - width, y: baseline, size: 6, color: rightColor });
+}
+
+function drawRainView(entity, timezone, condition) {
   const nowcast = readNowcast(entity);
   if (nowcast) {
     const wet = nowcast.points.some((point) => point.mm >= RAIN_THRESHOLD);
-    renderText({
-      text: wet ? 'REGEN' : 'TROCKEN',
-      x: 2,
-      y: 32,
-      align: 'left',
-      size: 6,
-      color: wet ? '#7fd3ff' : '#888',
-    });
-    // The timing tail takes the room right of the label; the horizon is the
-    // fallback when there is no start or end to name.
-    renderText({
-      text: timingLabel(nowcast, timezone) ?? '2H',
-      x: 62,
-      y: 32,
-      align: 'right',
-      size: 6,
-      color: '#999',
+    drawStripLabels({
+      left: wet ? precipitationLabel(condition) : 'TROCKEN',
+      leftColor: wet ? '#7fd3ff' : '#888',
+      right: timingLabel(nowcast, timezone) ?? '2H',
     });
 
     const peak = Math.max(...nowcast.buckets);
@@ -93,6 +115,37 @@ function drawRainView(entity, timezone) {
   });
 }
 
+// The next 12 hours as a one-pixel line: one column per x pixel, so the curve
+// stays crisp on the LED grid. Below zero reads blue — that is the thing worth
+// spotting at a glance.
+function drawTempView(entity) {
+  const points = readHourly(entity, 12);
+  drawBox({ x: 2, y: RAIN_BASELINE_Y, width: resolution.x - 4, height: 1, fillStyle: '#333' });
+  if (!points) {
+    drawCentredLine({ text: 'KEINE DATEN', y: 32, color: '#888', shadow: false });
+    return;
+  }
+
+  const { min, max } = range(points);
+  drawStripLabels({
+    left: 'TEMP',
+    leftColor: '#999',
+    right: `${Math.round(min)}/${Math.round(max)}°`,
+  });
+
+  const span = max - min || 1;
+  const hours = points.length - 1;
+  for (let x = 2; x <= 61; x++) {
+    const position = ((x - 2) / 59) * hours;
+    const index = Math.min(hours - 1, Math.floor(position));
+    const fraction = position - index;
+    const value =
+      points[index].value + (points[index + 1].value - points[index].value) * fraction;
+    const y = RAIN_BAR_BOTTOM - Math.round(((value - min) / span) * (RAIN_BAR_HEIGHT - 1));
+    drawBox({ x, y, width: 1, height: 1, fillStyle: temperatureColor(value) });
+  }
+}
+
 export default definePage(import.meta.url, {
   requires: 'homeassistant',
 
@@ -106,6 +159,7 @@ export default definePage(import.meta.url, {
     temp_inside_entity: 'sensor.durchschnittstemperatur_eg',
     window_entity: 'binary_sensor.fenster_oder_tur_offen',
     radar_entity: 'sensor.home_radar_precipitation_now',
+    temp_forecast_entity: 'sensor.home_temperature',
     timezone: 'Europe/Berlin',
     strip_view: 'days',
     strip_rotation: true,
@@ -347,8 +401,14 @@ export default definePage(import.meta.url, {
           });
         }
       }
+    } else if (stripView === VIEW_RAIN) {
+      drawRainView(
+        entities[settings.radar_entity],
+        settings.timezone,
+        entities[settings.weather_entity]?.state,
+      );
     } else {
-      drawRainView(entities[settings.radar_entity], settings.timezone);
+      drawTempView(entities[settings.temp_forecast_entity]);
     }
   },
 });

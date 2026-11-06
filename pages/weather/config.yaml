@@ -11,6 +11,7 @@ settings:
   temp_inside_entity: sensor.durchschnittstemperatur_eg
   window_entity: binary_sensor.fenster_oder_tur_offen
   radar_entity: sensor.home_radar_precipitation_now
+  temp_forecast_entity: sensor.home_temperature
   timezone: Europe/Berlin
   strip_view: days
   strip_rotation: true
