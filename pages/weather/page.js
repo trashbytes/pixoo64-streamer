@@ -20,6 +20,13 @@ const RAIN_BAR_BOTTOM = 58;
 const RAIN_BAR_HEIGHT = 20;
 const RAIN_BASELINE_Y = 59;
 
+// The temperature curve keeps the two rows below the plot for its legend, so it
+// plots a pixel higher than the bars and draws no baseline of its own — the
+// legend row is the bottom edge.
+const TEMP_PLOT_BOTTOM = 57;
+const TEMP_PLOT_HEIGHT = 19;
+const TEMP_LEGEND_BASELINE = 63;
+
 // Settings arrive as YAML scalars; anything that is not a usable number falls
 // back so a typo can never produce a NaN duration.
 function seconds(value, fallback) {
@@ -120,20 +127,35 @@ function drawRainView(entity, timezone, condition) {
 // spotting at a glance.
 function drawTempView(entity) {
   const points = readHourly(entity, 12);
-  drawBox({ x: 2, y: RAIN_BASELINE_Y, width: resolution.x - 4, height: 1, fillStyle: '#333' });
   if (!points) {
     drawCentredLine({ text: 'KEINE DATEN', y: 32, color: '#888', shadow: false });
     return;
   }
 
   const { min, max } = range(points);
+  const span = max - min || 1;
   drawStripLabels({
     left: 'TEMP',
     leftColor: '#999',
     right: `${Math.round(min)}/${Math.round(max)}°`,
   });
 
-  const span = max - min || 1;
+  // Horizontal guides so the curve can be read against a value, with the frost
+  // line picked out — the one threshold that matters at a glance. The step
+  // follows the span, otherwise a narrow range gets either no guide or eight.
+  const scale = (value) =>
+    TEMP_PLOT_BOTTOM - Math.round(((value - min) / span) * (TEMP_PLOT_HEIGHT - 1));
+  const step = [1, 2, 5, 10, 20].find((candidate) => span / candidate <= 4) ?? 20;
+  for (let value = Math.ceil(min / step) * step; value <= max; value += step) {
+    drawBox({
+      x: 2,
+      y: scale(value),
+      width: resolution.x - 4,
+      height: 1,
+      fillStyle: value === 0 ? '#3f6f9e' : '#262626',
+    });
+  }
+
   const hours = points.length - 1;
   for (let x = 2; x <= 61; x++) {
     const position = ((x - 2) / 59) * hours;
@@ -141,9 +163,14 @@ function drawTempView(entity) {
     const fraction = position - index;
     const value =
       points[index].value + (points[index + 1].value - points[index].value) * fraction;
-    const y = RAIN_BAR_BOTTOM - Math.round(((value - min) / span) * (RAIN_BAR_HEIGHT - 1));
-    drawBox({ x, y, width: 1, height: 1, fillStyle: temperatureColor(value) });
+    drawBox({ x, y: scale(value), width: 1, height: 1, fillStyle: temperatureColor(value) });
   }
+
+  // The axis legend: the top row carries the value span, this one the time span.
+  drawText({ text: 'jetzt', x: 2, y: TEMP_LEGEND_BASELINE, size: 6, color: '#777' });
+  const right = '+12h';
+  const width = Math.round(drawText({ mode: 'measure', text: right, size: 6 }).width);
+  drawText({ text: right, x: resolution.x - 2 - width, y: TEMP_LEGEND_BASELINE, size: 6, color: '#777' });
 }
 
 export default definePage(import.meta.url, {
