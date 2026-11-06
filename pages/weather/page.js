@@ -2,7 +2,7 @@ import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
 import { resolution, drawBox, drawAsset, drawText, renderText, pager } from '#core/canvas.js';
 import { RAIN_THRESHOLD, readNowcast, timingLabel } from './rain.js';
 import { readHourly, range } from './temp.js';
-import { formatTime } from './time.js';
+import { formatHour, formatTime } from './time.js';
 
 // How long before the right column swaps between humidity and forecast (ms).
 const DISPLAY_SWAP_MS = 10 * 1000;
@@ -17,9 +17,10 @@ const VIEW_RAIN = 1;
 const RAIN_BUCKET_COUNT = 12;
 const RAIN_BAR_WIDTH = 4;
 const RAIN_BAR_STEP = 5;
-const RAIN_BAR_BOTTOM = 58;
-const RAIN_BAR_HEIGHT = 20;
-const RAIN_BASELINE_Y = 59;
+const RAIN_PLOT_BOTTOM = 56;
+const RAIN_PLOT_HEIGHT = 14;
+const RAIN_BASELINE_Y = 57;
+const RAIN_LEGEND_BASELINE = 63;
 
 // The temperature curve keeps the two rows below the plot for its legend, so it
 // plots a pixel higher than the bars and draws no baseline of its own — the
@@ -86,41 +87,82 @@ function drawStripLabels({ left, leftColor, right, rightColor = '#999' }) {
   drawText({ text, x: resolution.x - 2 - width, y: baseline, size: 6, color: rightColor });
 }
 
+// Three clock labels under a chart: both edges and the middle.
+function drawTimeLabels(texts, baseline) {
+  const measure = (text) =>
+    Math.round(drawText({ mode: 'measure', text, size: 6 }).width);
+  const draw = (text, x) => drawText({ text, x, y: baseline, size: 6, color: '#777' });
+
+  draw(texts[0], 2);
+  if (texts.length > 2) {
+    draw(texts[1], Math.round((resolution.x - measure(texts[1])) / 2));
+  }
+  const last = texts[texts.length - 1];
+  draw(last, resolution.x - 2 - measure(last));
+}
+
 function drawRainView(entity, timezone, condition) {
   const nowcast = readNowcast(entity);
-  if (nowcast) {
-    const wet = nowcast.points.some((point) => point.mm >= RAIN_THRESHOLD);
-    drawStripLabels({
-      left: wet ? precipitationLabel(condition) : 'TROCKEN',
-      leftColor: wet ? '#7fd3ff' : '#888',
-      right: timingLabel(nowcast, timezone) ?? '2H',
-    });
-
-    const peak = Math.max(...nowcast.buckets);
-    const scale = Math.max(0.5, peak);
-    for (let i = 0; i < RAIN_BUCKET_COUNT; i++) {
-      const mm = nowcast.buckets[i];
-      if (!(mm >= RAIN_THRESHOLD)) continue;
-      const height = Math.max(1, Math.round(Math.sqrt(mm / scale) * RAIN_BAR_HEIGHT));
-      drawBox({
-        x: 2 + i * RAIN_BAR_STEP,
-        y: RAIN_BAR_BOTTOM - height + 1,
-        width: RAIN_BAR_WIDTH,
-        height,
-        fillStyle: rainBarColor(mm, i),
-      });
-    }
-  } else {
+  drawBox({ x: 2, y: RAIN_BASELINE_Y, width: resolution.x - 4, height: 1, fillStyle: '#333' });
+  if (!nowcast) {
     drawCentredLine({ text: 'KEIN RADAR', y: 32, color: '#888', shadow: false });
+    return;
   }
 
-  drawBox({
-    x: 2,
-    y: RAIN_BASELINE_Y,
-    width: resolution.x - 4,
-    height: 1,
-    fillStyle: '#333',
+  const wet = nowcast.points.some((point) => point.mm >= RAIN_THRESHOLD);
+  drawStripLabels({
+    left: wet ? precipitationLabel(condition) : 'TROCKEN',
+    leftColor: wet ? '#7fd3ff' : '#888',
+    right: timingLabel(nowcast, timezone) ?? '2H',
   });
+
+  const peak = Math.max(...nowcast.buckets);
+  const scale = Math.max(0.5, peak);
+  const barHeight = (mm) =>
+    Math.max(1, Math.round(Math.sqrt(mm / scale) * RAIN_PLOT_HEIGHT));
+  const barTop = (mm) => RAIN_PLOT_BOTTOM - barHeight(mm) + 1;
+
+  // Guides behind the bars: the intensities that separate drizzle from rain
+  // (only those the plotted scale actually reaches) and a line every 30 minutes.
+  const plotTop = RAIN_PLOT_BOTTOM - RAIN_PLOT_HEIGHT + 1;
+  for (const mm of [0.5, 2, 5]) {
+    if (mm >= scale * 0.95) continue;
+    drawBox({
+      x: 2,
+      y: barTop(mm),
+      width: resolution.x - 4,
+      height: 1,
+      fillStyle: '#262626',
+    });
+  }
+  for (let bucket = 3; bucket < RAIN_BUCKET_COUNT; bucket += 3) {
+    drawBox({
+      x: 6 + (bucket - 1) * RAIN_BAR_STEP,
+      y: plotTop,
+      width: 1,
+      height: RAIN_PLOT_HEIGHT,
+      fillStyle: '#262626',
+    });
+  }
+
+  for (let i = 0; i < RAIN_BUCKET_COUNT; i++) {
+    const mm = nowcast.buckets[i];
+    if (!(mm >= RAIN_THRESHOLD)) continue;
+    drawBox({
+      x: 2 + i * RAIN_BAR_STEP,
+      y: barTop(mm),
+      width: RAIN_BAR_WIDTH,
+      height: barHeight(mm),
+      fillStyle: rainBarColor(mm, i),
+    });
+  }
+
+  const points = nowcast.points;
+  const marks = [points[0], points[Math.floor((points.length - 1) / 2)], points[points.length - 1]];
+  drawTimeLabels(
+    marks.map((point) => formatTime(point.time, timezone)),
+    RAIN_LEGEND_BASELINE,
+  );
 }
 
 // The next 12 hours as a one-pixel line: one column per x pixel, so the curve
@@ -179,18 +221,13 @@ function drawTempView(entity, timezone) {
     drawBox({ x, y: scale(value), width: 1, height: 1, fillStyle: temperatureColor(value) });
   }
 
-  // The axis legend: the top row carries the value span, this one the clock
-  // times the curve spans.
-  drawText({
-    text: formatTime(points[0].time, timezone),
-    x: 2,
-    y: TEMP_LEGEND_BASELINE,
-    size: 6,
-    color: '#777',
-  });
-  const right = formatTime(points[points.length - 1].time, timezone);
-  const width = Math.round(drawText({ mode: 'measure', text: right, size: 6 }).width);
-  drawText({ text: right, x: resolution.x - 2 - width, y: TEMP_LEGEND_BASELINE, size: 6, color: '#777' });
+  // The axis legend: the top row carries the value span, this one the hours of
+  // the curve — the minutes are always :00, so the hour is enough.
+  const indexes = points.length >= 8 ? [0, 6, points.length - 1] : [0, points.length - 1];
+  drawTimeLabels(
+    indexes.map((index) => formatHour(points[index].time, timezone)),
+    TEMP_LEGEND_BASELINE,
+  );
 }
 
 export default definePage(import.meta.url, {
