@@ -5,7 +5,6 @@ export const RAIN_THRESHOLD = 0.05; // mm/h; below this the radar counts as dry
 
 const BUCKET_COUNT = 12;
 const BUCKET_MS = 10 * 60 * 1000;
-const HORIZON = '2H';
 
 // Formats a Date as HH:MM in the configured zone. The container usually runs
 // UTC, so the zone must never come from the process.
@@ -66,16 +65,13 @@ export function readNowcast(entity) {
   return { points, buckets: bucketize(points), rainsNow, startsAt, endsAt };
 }
 
-// The header line, or null when the window is dry. German copy on purpose: it
-// is what the household reads.
-export function headline(nowcast, timezone) {
+// The timing tail for the strip's label row, or null when there is no time to
+// show (dry window, or rain that runs past the end of the nowcast). German copy
+// on purpose: it is what the household reads.
+export function timingLabel(nowcast, timezone) {
   if (!nowcast) return null;
   if (nowcast.rainsNow) {
-    return nowcast.endsAt
-      ? `REGEN BIS ${formatTime(nowcast.endsAt, timezone)}`
-      : `REGEN ${HORIZON}`;
+    return nowcast.endsAt ? `BIS ${formatTime(nowcast.endsAt, timezone)}` : null;
   }
-  return nowcast.startsAt
-    ? `REGEN AB ${formatTime(nowcast.startsAt, timezone)}`
-    : null;
+  return nowcast.startsAt ? `AB ${formatTime(nowcast.startsAt, timezone)}` : null;
 }

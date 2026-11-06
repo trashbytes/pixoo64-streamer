@@ -1,6 +1,6 @@
 import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
 import { resolution, drawBox, drawAsset, drawText, renderText, pager } from '#core/canvas.js';
-import { RAIN_THRESHOLD, readNowcast, headline } from './rain.js';
+import { RAIN_THRESHOLD, readNowcast, timingLabel } from './rain.js';
 
 // How long before the right column swaps between humidity and forecast (ms).
 const DISPLAY_SWAP_MS = 10 * 1000;
@@ -43,7 +43,8 @@ function rainBarColor(mm, index) {
   return '#bfe6ff';
 }
 
-function drawRainView(nowcast) {
+function drawRainView(entity, timezone) {
+  const nowcast = readNowcast(entity);
   if (nowcast) {
     const wet = nowcast.points.some((point) => point.mm >= RAIN_THRESHOLD);
     renderText({
@@ -54,13 +55,15 @@ function drawRainView(nowcast) {
       size: 6,
       color: wet ? '#7fd3ff' : '#888',
     });
+    // The timing tail takes the room right of the label; the horizon is the
+    // fallback when there is no start or end to name.
     renderText({
-      text: '2H',
+      text: timingLabel(nowcast, timezone) ?? '2H',
       x: 62,
       y: 32,
       align: 'right',
       size: 6,
-      color: '#555',
+      color: '#999',
     });
 
     const peak = Math.max(...nowcast.buckets);
@@ -107,9 +110,6 @@ export default definePage(import.meta.url, {
     strip_view: 'days',
     strip_rotation: true,
     strip_seconds: 12,
-    rain_alert: true,
-    rain_alert_show: 4,
-    rain_alert_hide: 8,
   },
 
   async setup({ store }) {
@@ -191,60 +191,40 @@ export default definePage(import.meta.url, {
       await store.set('stripFrame', stripFrame);
     }
 
-    // The header alternately shows the rain line while rain is near.
-    const nowcast = readNowcast(entities[settings.radar_entity]);
-    const rainLine = on(settings.rain_alert, true)
-      ? headline(nowcast, settings.timezone)
-      : null;
-    let rainPhase = false;
-    if (rainLine) {
-      const show = seconds(settings.rain_alert_show, 4);
-      const hide = seconds(settings.rain_alert_hide, 8);
-      const cycle = show + hide;
-      const framesPerSecond = framerate || 5;
-      rainPhase =
-        cycle > 0 &&
-        frame % Math.round(cycle * framesPerSecond) < Math.round(show * framesPerSecond);
-    }
-
     const averageTempInside = Math.round(entities[settings.temp_inside_entity]?.state);
     const tempOutside = Math.round(entities[settings.temp_outside_entity]?.state);
 
-    if (rainPhase) {
-      drawCentredLine({ text: rainLine, y: 2, color: '#bfe6ff' });
-    } else {
-      renderText({
-        text: weekday + ':' + day,
-        x: 2,
-        y: 2,
-        align: 'left',
-        shadow: 'rgba(0,0,0,0.5)',
-      });
+    renderText({
+      text: weekday + ':' + day,
+      x: 2,
+      y: 2,
+      align: 'left',
+      shadow: 'rgba(0,0,0,0.5)',
+    });
 
-      // The window entity is optional: a missing one just means no window icon.
-      const windowState = entities[settings.window_entity]?.state;
-      if (windowState == 'on') {
-        drawAsset(assets['window-open.png'], resolution.x / 2 - 2, 1);
-      } else if (windowState !== undefined && windowState !== null && windowState !== '') {
-        drawAsset(assets['window-closed.png'], resolution.x / 2 - 2, 2);
-      }
-
-      if (averageTempInside > tempOutside) {
-        drawAsset(assets['snowflake.png'], resolution.x / 2 - 6, 5);
-      } else {
-        drawAsset(assets['fire.png'], resolution.x / 2 - 6, 4);
-      }
-
-      const time = entities[settings.time_entity]?.state;
-      renderText({
-        text: time,
-        x: resolution.x - 2,
-        y: 2,
-        align: 'right',
-        size: 6,
-        shadow: 'rgba(0,0,0,0.5)',
-      });
+    // The window entity is optional: a missing one just means no window icon.
+    const windowState = entities[settings.window_entity]?.state;
+    if (windowState == 'on') {
+      drawAsset(assets['window-open.png'], resolution.x / 2 - 2, 1);
+    } else if (windowState !== undefined && windowState !== null && windowState !== '') {
+      drawAsset(assets['window-closed.png'], resolution.x / 2 - 2, 2);
     }
+
+    if (averageTempInside > tempOutside) {
+      drawAsset(assets['snowflake.png'], resolution.x / 2 - 6, 5);
+    } else {
+      drawAsset(assets['fire.png'], resolution.x / 2 - 6, 4);
+    }
+
+    const time = entities[settings.time_entity]?.state;
+    renderText({
+      text: time,
+      x: resolution.x - 2,
+      y: 2,
+      align: 'right',
+      size: 6,
+      shadow: 'rgba(0,0,0,0.5)',
+    });
 
     drawBox({
       x: 2,
@@ -362,7 +342,7 @@ export default definePage(import.meta.url, {
         }
       }
     } else {
-      drawRainView(nowcast);
+      drawRainView(entities[settings.radar_entity], settings.timezone);
     }
   },
 });

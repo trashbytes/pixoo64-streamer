@@ -15,6 +15,3 @@ settings:
   strip_view: days
   strip_rotation: true
   strip_seconds: 12
-  rain_alert: true
-  rain_alert_show: 4
-  rain_alert_hide: 8

@@ -18,14 +18,20 @@
       }
       body {
         padding: 30px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
       }
-      .display-wrapper,
+      .display-wrapper {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        justify-content: center;
+      }
       .display {
+        height: 100%;
         aspect-ratio: 1/1;
         max-width: 100%;
-        max-height: 100%;
-        object-fit: contain;
-        margin: 0 auto;
         position: relative;
         overflow: hidden;
       }
@@ -63,7 +69,6 @@
         z-index: 1;
         filter: blur(3px);
         opacity: 0.4;
-        z-index: 1;
       }
       .display:after {
         position: absolute;
@@ -92,6 +97,69 @@
         mix-blend-mode: multiply;
         z-index: 3;
       }
+
+      .controls {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        font: 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #666;
+      }
+      .controls button {
+        width: 42px;
+        height: 38px;
+        padding: 0;
+        background: #121212;
+        border: 1px solid #2c2c2c;
+        border-radius: 7px;
+        color: #d8d8d8;
+        font-size: 17px;
+        line-height: 1;
+        cursor: pointer;
+        transition:
+          background 80ms linear,
+          border-color 80ms linear;
+      }
+      .controls button:hover {
+        background: #1e1e1e;
+        border-color: #3d3d3d;
+      }
+      .controls button:active {
+        background: #2a2a2a;
+      }
+      .controls .knob button {
+        color: #9fd0ff;
+      }
+      .group {
+        display: flex;
+        gap: 4px;
+      }
+      .divider {
+        width: 1px;
+        height: 22px;
+        margin: 0 8px;
+        background: #242424;
+      }
+      .status {
+        min-width: 15ch;
+        margin-left: 10px;
+        color: #7a7a7a;
+        text-align: left;
+      }
+      .status .dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        margin-right: 6px;
+        border-radius: 50%;
+        background: #444;
+        vertical-align: middle;
+      }
+      .status.ok .dot {
+        background: #3ecf6d;
+      }
     </style>
   </head>
   <body>
@@ -100,6 +168,20 @@
         <canvas id="display1" width="64" height="64"></canvas>
         <canvas id="display2" width="64" height="64"></canvas>
       </div>
+    </div>
+
+    <div class="controls">
+      <div class="group" aria-label="Page">
+        <button data-action="prev_page" title="Previous page">&#9664;</button>
+        <button data-action="next_page" title="Next page">&#9654;</button>
+      </div>
+      <span class="divider"></span>
+      <div class="group knob" aria-label="Knob">
+        <button data-action="left" title="Knob: rotate left">&#8630;</button>
+        <button data-action="select" title="Knob: press">&#9679;</button>
+        <button data-action="right" title="Knob: rotate right">&#8631;</button>
+      </div>
+      <span class="status" id="status"><span class="dot"></span><span id="status-text">…</span></span>
     </div>
 
     <script src="/config.js"></script>
@@ -136,6 +218,65 @@
       }
 
       connect();
+
+      // The same actions a physical knob and the API produce: `next_page` and
+      // `prev_page` are global, `left`/`select`/`right` are handed to the
+      // active page for one frame.
+      async function send(action) {
+        try {
+          await fetch('/api/action', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action }),
+          });
+        } catch (err) {
+          console.error('action failed:', err);
+        }
+      }
+
+      for (const button of document.querySelectorAll('[data-action]')) {
+        button.addEventListener('click', () => send(button.dataset.action));
+      }
+
+      document.addEventListener('keydown', (event) => {
+        const keys = {
+          ArrowLeft: 'prev_page',
+          ArrowRight: 'next_page',
+          ' ': 'select',
+          k: 'left',
+          l: 'right',
+        };
+        const action = keys[event.key];
+        if (!action) return;
+        event.preventDefault();
+        send(action);
+      });
+
+      // The status line names the active page and whether the panel is driven.
+      async function poll() {
+        try {
+          const response = await fetch('/api/status');
+          const status = await response.json();
+          const display = status.display ?? {};
+          const pixoo = display.pixoo ?? {};
+          let text;
+          let live = false;
+          if (!pixoo.enabled) {
+            text = `${status.activePage} · preview only`;
+          } else if (display.active === true) {
+            text = `${status.activePage} · panel live`;
+            live = true;
+          } else {
+            text = `${status.activePage} · dark (${display.reason ?? 'unknown'})`;
+          }
+          document.getElementById('status').classList.toggle('ok', live);
+          document.getElementById('status-text').textContent = text;
+        } catch (err) {
+          document.getElementById('status-text').textContent = 'offline';
+        }
+      }
+      poll();
+      setInterval(poll, 2000);
     </script>
   </body>
 </html>
