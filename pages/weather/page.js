@@ -2,6 +2,7 @@ import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
 import { resolution, drawBox, drawAsset, drawText, renderText, pager } from '#core/canvas.js';
 import { RAIN_THRESHOLD, readNowcast, timingLabel } from './rain.js';
 import { readHourly, range } from './temp.js';
+import { formatTime } from './time.js';
 
 // How long before the right column swaps between humidity and forecast (ms).
 const DISPLAY_SWAP_MS = 10 * 1000;
@@ -125,7 +126,7 @@ function drawRainView(entity, timezone, condition) {
 // The next 12 hours as a one-pixel line: one column per x pixel, so the curve
 // stays crisp on the LED grid. Below zero reads blue — that is the thing worth
 // spotting at a glance.
-function drawTempView(entity) {
+function drawTempView(entity, timezone) {
   const points = readHourly(entity, 12);
   if (!points) {
     drawCentredLine({ text: 'KEINE DATEN', y: 32, color: '#888', shadow: false });
@@ -178,9 +179,16 @@ function drawTempView(entity) {
     drawBox({ x, y: scale(value), width: 1, height: 1, fillStyle: temperatureColor(value) });
   }
 
-  // The axis legend: the top row carries the value span, this one the time span.
-  drawText({ text: 'jetzt', x: 2, y: TEMP_LEGEND_BASELINE, size: 6, color: '#777' });
-  const right = '+12h';
+  // The axis legend: the top row carries the value span, this one the clock
+  // times the curve spans.
+  drawText({
+    text: formatTime(points[0].time, timezone),
+    x: 2,
+    y: TEMP_LEGEND_BASELINE,
+    size: 6,
+    color: '#777',
+  });
+  const right = formatTime(points[points.length - 1].time, timezone);
   const width = Math.round(drawText({ mode: 'measure', text: right, size: 6 }).width);
   drawText({ text: right, x: resolution.x - 2 - width, y: TEMP_LEGEND_BASELINE, size: 6, color: '#777' });
 }
@@ -447,7 +455,7 @@ export default definePage(import.meta.url, {
         entities[settings.weather_entity]?.state,
       );
     } else {
-      drawTempView(entities[settings.temp_forecast_entity]);
+      drawTempView(entities[settings.temp_forecast_entity], settings.timezone);
     }
   },
 });

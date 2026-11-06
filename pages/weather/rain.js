@@ -1,21 +1,12 @@
 // DWD rain nowcast helpers for the weather page. Pure: no canvas, no I/O, no
 // store — the page turns the numbers here into pixels.
 
+import { formatTime } from './time.js';
+
 export const RAIN_THRESHOLD = 0.05; // mm/h; below this the radar counts as dry
 
 const BUCKET_COUNT = 12;
 const BUCKET_MS = 10 * 60 * 1000;
-
-// Formats a Date as HH:MM in the configured zone. The container usually runs
-// UTC, so the zone must never come from the process.
-function formatTime(date, timezone) {
-  return date.toLocaleTimeString('de-DE', {
-    timeZone: timezone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
 
 function readPoints(entity) {
   const data = entity?.attributes?.data;
