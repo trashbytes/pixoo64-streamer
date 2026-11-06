@@ -2,6 +2,7 @@
 <html>
   <head>
     <title>Pixoo64 Virtual Screen</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <style>
       *,
       *:before,
@@ -26,12 +27,17 @@
         flex: 1 1 auto;
         min-height: 0;
         display: flex;
+        align-items: center;
         justify-content: center;
+        /* Lets the square below size itself from the smaller side, so a narrow
+           (portrait) viewport shrinks the height instead of squashing it. */
+        container-type: size;
       }
       .display {
-        height: 100%;
+        width: 100cqmin;
         aspect-ratio: 1/1;
         max-width: 100%;
+        max-height: 100%;
         position: relative;
         overflow: hidden;
       }
@@ -159,6 +165,22 @@
       }
       .status.ok .dot {
         background: #3ecf6d;
+      }
+
+      /* A phone has no room for the full bar plus a 30 px frame. */
+      @media (max-width: 560px) {
+        body {
+          padding: 16px;
+          gap: 12px;
+        }
+        .controls {
+          flex-wrap: wrap;
+          row-gap: 8px;
+        }
+        .status {
+          min-width: 0;
+          margin-left: 0;
+        }
       }
     </style>
   </head>

@@ -156,6 +156,18 @@ function drawTempView(entity) {
     });
   }
 
+  // Vertical guides every three hours, so a point on the curve can be placed in
+  // time without counting bars.
+  for (let hour = 3; hour <= 9; hour += 3) {
+    drawBox({
+      x: Math.round(2 + (59 * hour) / 11),
+      y: TEMP_PLOT_BOTTOM - TEMP_PLOT_HEIGHT + 1,
+      width: 1,
+      height: TEMP_PLOT_HEIGHT,
+      fillStyle: '#262626',
+    });
+  }
+
   const hours = points.length - 1;
   for (let x = 2; x <= 61; x++) {
     const position = ((x - 2) / 59) * hours;
