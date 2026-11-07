@@ -137,6 +137,34 @@ function stepDistances(maze, roots) {
 // Returns { zones, themes } where zones[cell] indexes themes. A forced theme
 // name gives every cell that one biome.
 export function assignZones({ maze, themeName = 'auto', random, maxZones = 3 }) {
+  // A room is one place: every cell of it takes the biome that most of its cells
+  // already fell into, so a biome border never runs through a room (the walker
+  // always crosses it in a one-cell corridor).
+  const settleRooms = (zones) => {
+    for (const room of maze.rooms ?? []) {
+      const tally = new Map();
+      for (let y = room.y; y < room.y + room.height; y++) {
+        for (let x = room.x; x < room.x + room.width; x++) {
+          const zone = zones[y * maze.size + x];
+          tally.set(zone, (tally.get(zone) ?? 0) + 1);
+        }
+      }
+      let bestZone = 0;
+      let bestCount = -1;
+      for (const [zone, count] of tally) {
+        if (count > bestCount) {
+          bestCount = count;
+          bestZone = zone;
+        }
+      }
+      for (let y = room.y; y < room.y + room.height; y++) {
+        for (let x = room.x; x < room.x + room.width; x++) {
+          zones[y * maze.size + x] = bestZone;
+        }
+      }
+    }
+    return zones;
+  };
   const size = maze.size;
   const forced =
     typeof themeName === 'string' && themeName !== 'auto'
@@ -234,5 +262,5 @@ export function assignZones({ maze, themeName = 'auto', random, maxZones = 3 }) 
     zones[cell] = bestSlot;
   }
 
-  return { zones, themes: zonesThemes };
+  return { zones: settleRooms(zones), themes: zonesThemes };
 }

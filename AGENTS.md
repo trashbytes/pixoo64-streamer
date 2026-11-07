@@ -169,7 +169,17 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
 - **The maze biomes are zones, not one per maze.** `assignZones()` in `themes.js` splits the grid
   into 2-3 contiguous biomes by corridor distance, and the renderer resolves the biome per cell (so
   a corridor can lead from a crypt into a crystal cavern). There are four biomes on purpose: more
-  than that is not distinguishable at 64x64.
+  than that is not distinguishable at 64x64. **A room is one biome** (its cells are settled to the
+  majority zone) and every room opening is one cell wide, so a biome change always happens in a
+  one-cell corridor or doorway.
+- **Rooms are carved, not built.** `generateMaze({ rooms })` opens the inner walls of a 3x3 (or
+  4x3) rectangle and leaves its perimeter alone, so a room is entered through the openings the maze
+  already carved. Props and a door go inside rooms, not into dead ends.
+- **An encounter freezes the walk.** A monster within `ENGAGE` cells ahead and in line of sight
+  stops `move()` and the turn handling; `runFight()` then lands one hit every `HIT_INTERVAL`, draws
+  the damage numbers through `drawText` (the only canvas-helper drawing on this page) and removes
+  the monster after its death flash. Monsters float with their centre on the horizon (`eyeLevel`) and
+  never step closer than `MIN_GAP`.
 - **`maze` is the one page that writes its own frame.** `pages/maze/render.js` is a per-pixel
   raycaster (texture-mapped walls, floor casting, sprite billboards against a per-column z-buffer);
   `themes.js` is the biome table, `sprites.js` the prop and monster placement, and the walk/camera

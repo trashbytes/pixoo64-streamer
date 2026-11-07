@@ -44,7 +44,55 @@ function randomSeed() {
 // Returns { seed, size, walls } where walls[y * size + x] is the cell bitmask.
 // `seed === 0` means "pick one at generation time"; the chosen value is
 // returned so the caller can persist it.
-export function generateMaze({ size = 11, seed = 0 } = {}) {
+// Rooms are openings, not new cells: a rectangle of the grid has its inner walls
+// removed, so the raycaster draws it as one wide cell with real walls around it.
+// The perimeter is left as the maze carved it — every remaining opening in it is
+// a doorway of exactly one cell.
+function carveRooms(walls, size, { random, count }) {
+  const rooms = [];
+  if (count <= 0) return rooms;
+
+  // Bigger rooms read as halls at 64x64: 3x3 to 4x3 cells, never touching the
+  // border ring (which has to stay solid).
+  for (let attempt = 0; attempt < count * 30 && rooms.length < count; attempt++) {
+    const width = random() < 0.5 ? 3 : 4;
+    const height = 3;
+    const x = 1 + Math.floor(random() * (size - 2 - width));
+    const y = 1 + Math.floor(random() * (size - 2 - height));
+    if (x + width > size - 1 || y + height > size - 1) continue;
+
+    // Rooms keep a one-cell gap to each other, so their walls never merge into
+    // one big hall with a shared doorway.
+    const apart = rooms.every(
+      (room) =>
+        x + width + 1 <= room.x ||
+        room.x + room.width + 1 <= x ||
+        y + height + 1 <= room.y ||
+        room.y + room.height + 1 <= y,
+    );
+    if (!apart) continue;
+
+    for (let cy = y; cy < y + height; cy++) {
+      for (let cx = x; cx < x + width; cx++) {
+        // Clear the boundary to the right and below inside the room, both sides
+        // so the wall bits stay symmetric.
+        if (cx < x + width - 1) {
+          walls[cy * size + cx] &= ~E;
+          walls[cy * size + cx + 1] &= ~W;
+        }
+        if (cy < y + height - 1) {
+          walls[cy * size + cx] &= ~S;
+          walls[(cy + 1) * size + cx] &= ~N;
+        }
+      }
+    }
+    rooms.push({ x, y, width, height });
+  }
+
+  return rooms;
+}
+
+export function generateMaze({ size = 11, seed = 0, rooms = 0 } = {}) {
   const dim = normalizeSize(size);
   const actual = (Number.isFinite(seed) ? Math.floor(seed) : 0) >>> 0;
   const usedSeed = actual === 0 ? randomSeed() : actual;
@@ -84,7 +132,9 @@ export function generateMaze({ size = 11, seed = 0 } = {}) {
     stack.push(next);
   }
 
-  return { seed: usedSeed, size: dim, walls };
+  const carved = carveRooms(walls, dim, { random, count: Math.max(0, Math.floor(rooms)) });
+
+  return { seed: usedSeed, size: dim, walls, rooms: carved };
 }
 
 // World grid coordinate to cell index; out of bounds is a solid wall.

@@ -54,11 +54,15 @@ function texelIndex(texture, u, v) {
 // One pixel: texel * light, blended toward the fog colour by `fogMix` (0..1).
 // Float maths on 64x64 is cheap and keeps the shading continuous instead of
 // stepping through integer buckets.
-function writePixel(pixels, index, data, texel, light, fog, fogMix) {
+function writePixel(pixels, index, data, texel, light, fog, fogMix, flash = 0) {
   const keep = 1 - fogMix;
-  pixels[index] = data[texel] * light * keep + fog[0] * fogMix;
-  pixels[index + 1] = data[texel + 1] * light * keep + fog[1] * fogMix;
-  pixels[index + 2] = data[texel + 2] * light * keep + fog[2] * fogMix;
+  // A hit flashes the sprite toward white before it is lit and fogged.
+  const lift = flash > 0 ? (255 - data[texel]) * flash : 0;
+  const liftG = flash > 0 ? (255 - data[texel + 1]) * flash : 0;
+  const liftB = flash > 0 ? (255 - data[texel + 2]) * flash : 0;
+  pixels[index] = (data[texel] + lift) * light * keep + fog[0] * fogMix;
+  pixels[index + 1] = (data[texel + 1] + liftG) * light * keep + fog[1] * fogMix;
+  pixels[index + 2] = (data[texel + 2] + liftB) * light * keep + fog[2] * fogMix;
   pixels[index + 3] = 255;
 }
 
@@ -292,6 +296,10 @@ export function renderFrame({
   });
 }
 
+// How long a hit flash lasts, mirroring sprites.js so the renderer can turn the
+// remaining time into a 0..1 white blend without importing the page state.
+const FLASH_SECONDS = 0.12;
+
 // Texels below this alpha are holes; the rest are opaque, so a billboard pixel
 // is either fully painted or not painted at all.
 const ALPHA_CUT = 128;
@@ -350,8 +358,10 @@ function drawSprites({ pixels, width, height, camera, themeAt, textures, sprites
     // A wall foot at this distance sits `proj * wallHeight / 2` rows below the
     // horizon (the floor plane through the camera's cell centre); the sprite's
     // foot goes on the same plane, `lift` cells up (sunk: down) of it.
-    const footRow = horizon + camera.proj * (HALF - (sprite.lift ?? 0)) / plane;
-    const centreRow = footRow - halfRows;
+    // Props stand on the floor; a monster floats with its centre on the horizon,
+    // so the encounter happens at eye level.
+    const footRow = horizon + (camera.proj * (HALF - (sprite.lift ?? 0))) / plane;
+    const centreRow = sprite.eyeLevel ? horizon : footRow - halfRows;
 
     const columnFrom = Math.max(0, Math.floor(centre - halfColumns));
     const columnTo = Math.min(width, Math.ceil(centre + halfColumns));
@@ -370,6 +380,7 @@ function drawSprites({ pixels, width, height, camera, themeAt, textures, sprites
     const texWidth = texture.width;
     const texHeight = texture.height;
     const texData = texture.data;
+    const flash = Math.min(1, Math.max(0, (sprite.flash ?? 0) / FLASH_SECONDS));
     const uStep = texWidth / (2 * halfColumns);
     const vStep = texHeight / (2 * halfRows);
 
@@ -385,7 +396,7 @@ function drawSprites({ pixels, width, height, camera, themeAt, textures, sprites
         // measure as the billboard's own plane.
         const depthAt = depth[column];
         if (depthAt > 0 && depthAt < plane) continue;
-        writePixel(pixels, index, texData, texel, light, entry.fog, fogMix);
+        writePixel(pixels, index, texData, texel, light, entry.fog, fogMix, flash);
       }
       index += (width - (columnTo - columnFrom)) * 4;
     }

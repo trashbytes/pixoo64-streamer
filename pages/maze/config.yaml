@@ -8,9 +8,11 @@ order: 4
 framerate: 5
 background: true
 settings:
-  size: 11       # odd cell grid dimension (border ring stays solid)
+  size: 13       # odd cell grid dimension (border ring stays solid)
   speed: 0.8     # walking speed, cells per second (5 fps: keep it under ~1)
   seed: 0        # 0 means "random at generation time"
   horizon: 32    # screen row the horizon sits on
   maxZones: 3    # biomes per maze, 2..3; each zone gets a different one
   theme: auto    # auto = one biome per zone, or a theme name for the whole maze
+  rooms: 3       # 3x3 rooms with a door and props, 0 disables them
+  mobHp: 3       # hits a monster survives (one hit every 0.6 s)

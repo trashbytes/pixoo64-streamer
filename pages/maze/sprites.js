@@ -28,8 +28,20 @@ const OPPOSITE = [SOUTH, WEST, NORTH, EAST];
 // walker looks like a bug, and at 5 fps every extra cell per second is a jump.
 const WALK_SPEED = 0.3;
 const CHASE_SPEED = 0.6;
-const SIGHT = 4;
-const STOP = 1.4;
+const SIGHT = 6;
+// Never closer than this: the walker has to see the whole monster before the
+// fight starts, and the camera stops at the same distance.
+const MIN_GAP = 2.4;
+// Inside this distance (and only with a clear corridor between) the walk stops
+// and the fight runs.
+export const ENGAGE = 2.6;
+// One hit every HIT_INTERVAL seconds, HIT_DAMAGE per hit, MOB_HP per monster.
+export const HIT_INTERVAL = 0.6;
+export const HIT_DAMAGE = 1;
+export const MOB_HP = 3;
+// How long a hit flashes the monster, and how long it stays on screen dying.
+export const FLASH_SECONDS = 0.12;
+export const DEATH_SECONDS = 0.3;
 // Share of the wander decisions that keep going straight instead of turning.
 const STRAIGHT_CHANCE = 0.6;
 // A monster spawns at least this many cells (Manhattan) from the start.
@@ -42,7 +54,10 @@ const START = { x: 1, y: 1 };
 const STEP_SECONDS = 0.1;
 
 export const PROP_SIZE = { width: 0.7, height: 0.58, lift: 0 };
-export const MONSTER_SIZE = { width: 0.46, height: 0.48, lift: -0.05 };
+// A monster floats at eye level (its centre on the horizon) instead of standing
+// on the floor, so the fight happens face to face and the sprite is fully in
+// frame before the walker reaches it.
+export const MONSTER_SIZE = { width: 0.7, height: 0.8, lift: 0, eyeLevel: true };
 export function makeProp(texture, cellX, cellY, lift = PROP_SIZE.lift) {
   return {
     x: cellX + 0.5,
@@ -63,8 +78,13 @@ export function makeMonster(texture, cellX, cellY, dir) {
     size: MONSTER_SIZE.width,
     height: MONSTER_SIZE.height,
     lift: MONSTER_SIZE.lift,
+    eyeLevel: MONSTER_SIZE.eyeLevel,
     phase: 0,
     target: null,
+    hp: MOB_HP,
+    flash: 0,
+    dying: 0,
+    damage: 0,
   };
 }
 
@@ -138,6 +158,34 @@ export function placeSprites({ maze, theme, themeAt, random }) {
     taken.add(y * maze.size + x);
   }
 
+  // Rooms are the places worth looking at: a door in the wall and two or three
+  // props on the floor, so a room reads as a room and not as a wide corridor.
+  for (const room of maze.rooms ?? []) {
+    const free = [];
+    for (let y = room.y; y < room.y + room.height; y++) {
+      for (let x = room.x; x < room.x + room.width; x++) {
+        if (taken.has(y * maze.size + x)) continue;
+        if (x === START.x && y === START.y) continue;
+        free.push({ x, y });
+      }
+    }
+    if (free.length === 0) continue;
+    const cellTheme = themeOf(room.x, room.y);
+    const pool = propTextures(cellTheme).filter((key) => key !== cellTheme.startProp);
+    const choices = pool.length > 0 ? pool : [cellTheme.startProp];
+
+    const doorCell = free.splice(Math.floor(pick() * free.length), 1)[0];
+    props.push(makeProp('props/door.png', doorCell.x, doorCell.y));
+    taken.add(doorCell.y * maze.size + doorCell.x);
+
+    const extras = 1 + (pick() < 0.5 ? 1 : 0);
+    for (let i = 0; i < extras && free.length > 0; i++) {
+      const cell = free.splice(Math.floor(pick() * free.length), 1)[0];
+      props.push(makeProp(choices[Math.floor(pick() * choices.length)], cell.x, cell.y));
+      taken.add(cell.y * maze.size + cell.x);
+    }
+  }
+
   props.push(makeProp(themeOf(START.x, START.y).startProp, START.x, START.y));
 
   // The stairs go somewhere far: at least half the grid away from the start
@@ -167,6 +215,11 @@ export function placeSprites({ maze, theme, themeAt, random }) {
     }
   }
   if (monsterKeys.length === 0) monsterKeys.push(...monsterTextures(themeOf(START.x, START.y)));
+  // One fight per ~30 s needs more than one monster per biome: repeat the pool
+  // until there are at least four, so an encounter is never far away.
+  for (let i = 0; monsterKeys.length > 0 && monsterKeys.length < 4; i++) {
+    monsterKeys.push(monsterKeys[i % monsterKeys.length]);
+  }
   const spawns = [];
   for (let pass = 0; pass < 2 && spawns.length < monsterKeys.length; pass++) {
     const used = new Set(spawns.map((spawn) => spawn.y * maze.size + spawn.x));
@@ -271,35 +324,43 @@ function advance(maze, monster, camera, seconds, random) {
       y: Math.floor(camera.y) + 0.5,
     };
     const toCamera = Math.hypot(cameraPoint.x - monster.x, cameraPoint.y - monster.y);
-    if (Math.hypot(monster.x - camera.x, monster.y - camera.y) <= STOP) return;
+    if (Math.hypot(monster.x - camera.x, monster.y - camera.y) <= MIN_GAP) return;
     if (reaches(monster.x, monster.y, cameraPoint.x, cameraPoint.y, step)) {
-      const gap = toCamera - STOP;
+      const gap = toCamera - MIN_GAP;
       if (gap <= 1e-6 || toCamera <= 1e-6) return;
-      moveToward(monster, cameraPoint, Math.min(step, gap));
+      moveToward(monster, cameraPoint, Math.min(step, gap), camera, MIN_GAP);
       return;
     }
 
     if (distance <= step) {
       // Land exactly on the centre: float drift must never leave the centreline.
+      if (Math.hypot(target.x - camera.x, target.y - camera.y) < MIN_GAP) return;
       monster.x = target.x;
       monster.y = target.y;
       monster.target = null;
       remaining -= distance / speed;
       continue;
     }
-    moveToward(monster, target, step);
+    if (!moveToward(monster, target, step, camera, MIN_GAP)) return;
     remaining = 0;
   }
 }
 
-function moveToward(monster, point, length) {
+// Moves a monster toward `point` but never ends a step closer than `gap` cells to
+// the camera: the walker must always see the whole monster before the fight.
+// Returns false when the step was refused, so the caller can stop advancing.
+function moveToward(monster, point, length, camera, gap) {
   const dx = point.x - monster.x;
   const dy = point.y - monster.y;
   const distance = Math.hypot(dx, dy);
-  if (distance <= 1e-9 || length <= 0) return;
+  if (distance <= 1e-9 || length <= 0) return false;
   const ratio = Math.min(1, length / distance);
-  monster.x += dx * ratio;
-  monster.y += dy * ratio;
+  const nextX = monster.x + dx * ratio;
+  const nextY = monster.y + dy * ratio;
+  if (camera && Math.hypot(nextX - camera.x, nextY - camera.y) < gap) return false;
+  monster.x = nextX;
+  monster.y = nextY;
+  return true;
 }
 
 // Moves every monster for one frame: WALK_SPEED while wandering, CHASE_SPEED
@@ -321,4 +382,30 @@ export function stepMonsters({ maze, monsters, camera, dt, random }) {
     }
   }
   return monsters;
+}
+
+// The monster that blocks the walk: the nearest live one within ENGAGE cells and
+// in the same corridor. A dying monster still blocks until it is removed.
+export function engagedMonster({ maze, monsters, camera }) {
+  if (!Array.isArray(monsters)) return null;
+  let best = null;
+  let bestDistance = Infinity;
+  for (const monster of monsters) {
+    if (monster.hp <= 0 && monster.dying <= 0) continue;
+    const distance = Math.hypot(monster.x - camera.x, monster.y - camera.y);
+    if (distance > ENGAGE || distance >= bestDistance) continue;
+    // It has to be in front of the walker, not beside or behind it: a monster
+    // that is out of view must not freeze the camera.
+    const ahead = (monster.x - camera.x) * Math.cos(camera.heading)
+      + (monster.y - camera.y) * Math.sin(camera.heading);
+    if (ahead < 0.5) continue;
+    const monsterCell = { x: Math.floor(monster.x), y: Math.floor(monster.y) };
+    const cameraCell = { x: Math.floor(camera.x), y: Math.floor(camera.y) };
+    if (!inLineOfSight(maze, monsterCell.x, monsterCell.y, cameraCell.x, cameraCell.y)) {
+      continue;
+    }
+    best = monster;
+    bestDistance = distance;
+  }
+  return best;
 }

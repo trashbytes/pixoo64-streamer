@@ -6,9 +6,16 @@
 
 import { createCanvas } from 'canvas';
 import { definePage } from '#pages/page-kit.js';
-import { resolution, context } from '#core/canvas.js';
+import { resolution, context, drawText } from '#core/canvas.js';
 import { generateMaze, mulberry32, isWalkable, isOpen } from './maze.js';
 import { THEMES, assignZones } from './themes.js';
+import {
+  engagedMonster,
+  DEATH_SECONDS,
+  FLASH_SECONDS,
+  HIT_DAMAGE,
+  HIT_INTERVAL,
+} from './sprites.js';
 import { placeSprites, stepMonsters, propTextures, monsterTextures } from './sprites.js';
 import { renderFrame } from './render.js';
 
@@ -59,6 +66,10 @@ const state = {
   zones: null,
   themes: [THEMES[0]],
   maxZones: 3,
+  rooms: 3,
+  mobHp: 3,
+  // Encounter state: the hit timer and the damage numbers still on screen.
+  fight: { timer: 0, numbers: [] },
   props: [],
   monsters: [],
   // Seeded from the maze seed, so the same maze always dresses the same way.
@@ -83,7 +94,7 @@ function resetCamera() {
 }
 
 function regenerate(seed, themeName, log) {
-  state.maze = generateMaze({ size: state.size, seed });
+  state.maze = generateMaze({ size: state.size, seed, rooms: state.rooms });
   // Biomes are part of the maze, not of the frame: the zones are seeded from
   // the maze seed, so the same seed always yields the same map. A theme name in
   // the settings forces one biome on the whole maze.
@@ -107,6 +118,8 @@ function regenerate(seed, themeName, log) {
   });
   state.props = placed.props;
   state.monsters = placed.monsters;
+  for (const monster of state.monsters) monster.hp = state.mobHp;
+  state.fight = { timer: 0, numbers: [] };
   if (log) {
     const names = state.themes.map((theme) => theme.name).join(', ');
     const props = state.props.map((prop) => assetName(prop.texture)).join(', ');
@@ -285,6 +298,71 @@ function drawScene() {
     sprites: spriteList,
   });
   context.putImageData(imageData, 0, 0);
+  drawNumbers();
+}
+
+// How long a damage number stays on screen, in seconds.
+const NUMBER_SECONDS = 0.7;
+
+// One step of the encounter: age the flashes and the damage numbers, land a hit
+// every HIT_INTERVAL, and take a monster off the list once its death flash is
+// over. The walk itself is blocked by the caller while something is engaged.
+function runFight(engaged, dt, log) {
+  const fight = state.fight;
+
+  for (const monster of state.monsters) {
+    if (monster.flash > 0) monster.flash = Math.max(0, monster.flash - dt);
+    if (monster.hp <= 0 && monster.dying === 0) monster.dying = DEATH_SECONDS;
+    if (monster.dying > 0) monster.dying -= dt;
+  }
+  state.monsters = state.monsters.filter(
+    (monster) => !(monster.hp <= 0 && monster.dying <= 0),
+  );
+
+  for (const number of fight.numbers) number.age += dt;
+  fight.numbers = fight.numbers.filter((number) => number.age < NUMBER_SECONDS);
+
+  if (!engaged || engaged.hp <= 0) {
+    fight.timer = 0;
+    return;
+  }
+
+  fight.timer += dt;
+  while (fight.timer >= HIT_INTERVAL && engaged.hp > 0) {
+    fight.timer -= HIT_INTERVAL;
+    engaged.hp -= HIT_DAMAGE;
+    engaged.flash = FLASH_SECONDS;
+    fight.numbers.push({ x: engaged.x, y: engaged.y, value: HIT_DAMAGE, age: 0 });
+    if (engaged.hp <= 0 && log) log.info(`mob ${assetName(engaged.texture)} down`);
+  }
+}
+
+// The damage numbers are the only canvas-helper drawing: they sit above the
+// monster in screen space, drift up with age and are gone in under a second.
+function drawNumbers() {
+  const numbers = state.fight.numbers;
+  if (numbers.length === 0) return;
+  const dirX = Math.cos(state.heading);
+  const dirY = Math.sin(state.heading);
+  for (const number of numbers) {
+    const dx = number.x - state.x;
+    const dy = number.y - state.y;
+    const forward = dx * dirX + dy * dirY;
+    if (forward <= 0.05) continue;
+    const lateral = dy * dirX - dx * dirY;
+    const screenX = Math.round(resolution.x / 2 + (lateral / forward) * PROJ);
+    const screenY = Math.round(state.horizon - 12 - number.age * 16);
+    if (screenX < -8 || screenX > resolution.x + 8) continue;
+    drawText({
+      text: String(number.value),
+      x: screenX,
+      y: screenY,
+      align: 'center',
+      size: 8,
+      color: '#ffd54a',
+      mode: 'draw',
+    });
+  }
 }
 
 function cameraIsSane() {
@@ -372,17 +450,21 @@ function isOpaque(data) {
 
 export default definePage(import.meta.url, {
   defaults: {
-    size: 11,
+    // 13x13 leaves room for three 3x3 rooms with a one-cell gap each.
+    size: 13,
     speed: 0.8,
     maxZones: 3,
+    rooms: 3,
+    mobHp: 3,
     seed: 0,
     horizon: 32,
     theme: 'auto',
   },
 
   setup({ settings, assets, store, log }) {
-    state.size = number(settings.size, 11);
+    state.size = number(settings.size, 13);
     state.speed = number(settings.speed, 0.8);
+    state.rooms = number(settings.rooms, 3);
     state.horizon = number(settings.horizon, 32);
     // The context allocates the ImageData; its `.data` is what the renderer fills.
     imageData = context.createImageData(resolution.x, resolution.y);
@@ -401,6 +483,8 @@ export default definePage(import.meta.url, {
     state.speed = number(settings.speed, 0.8);
     state.horizon = number(settings.horizon, 32);
     state.maxZones = number(settings.maxZones, 3);
+    state.rooms = number(settings.rooms, 3);
+    state.mobHp = Math.max(1, number(settings.mobHp, 3));
     const themeName = String(settings.theme ?? 'auto');
 
     if (action === 'select') {
@@ -412,28 +496,43 @@ export default definePage(import.meta.url, {
       return;
     }
 
-    // Manual turn: only where the current cell actually has that exit open.
-    if ((action === 'left' || action === 'right') && !state.turn) {
-      const x = cellOf(state.x);
-      const y = cellOf(state.y);
-      const delta = action === 'right' ? 1 : -1;
-      const target = (state.dir + delta + 4) % 4;
-      if (isOpen(state.maze, x, y, target)) startTurn(target);
-    }
-
     // dt in seconds: speed is cells per second, so the step is framerate-aware.
     const fps = number(framerate, 10) || 10;
     const dt = 1 / fps;
-    move(dt);
-    if (!cameraIsSane()) regenerate(state.maze?.seed || 1, themeName, log);
-    // Monsters walk after the camera moved, so they react to where it is now.
-    stepMonsters({
+
+    // A monster within reach and in the same corridor blocks the walk: no step,
+    // no turn, only the fight. Everything below still ages the effects.
+    const engaged = engagedMonster({
       maze: state.maze,
       monsters: state.monsters,
-      camera: { x: state.x, y: state.y },
-      dt,
-      random: state.random,
+      camera: { x: state.x, y: state.y, heading: state.heading },
     });
+
+    if (!engaged) {
+      // Manual turn: only where the current cell actually has that exit open.
+      if ((action === 'left' || action === 'right') && !state.turn) {
+        const x = cellOf(state.x);
+        const y = cellOf(state.y);
+        const delta = action === 'right' ? 1 : -1;
+        const target = (state.dir + delta + 4) % 4;
+        if (isOpen(state.maze, x, y, target)) startTurn(target);
+      }
+      move(dt);
+    }
+
+    if (!cameraIsSane()) regenerate(state.maze?.seed || 1, themeName, log);
+    // Monsters walk after the camera moved, so they react to where it is now.
+    if (!engaged) {
+      stepMonsters({
+        maze: state.maze,
+        monsters: state.monsters,
+        camera: { x: state.x, y: state.y },
+        dt,
+        random: state.random,
+      });
+    }
+
+    runFight(engaged, dt, log);
     drawScene();
   },
 });
