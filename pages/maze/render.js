@@ -24,6 +24,9 @@ const HALF = 0.5;
 const FOG_RANGE = 14;
 // Ceiling for the light factor: a theme may brighten its dark tiles beyond 1.
 const MAX_LIGHT = 3.2;
+// A neighbouring biome is veiled: you see it through the portal, darkened toward
+// its fog colour, instead of its stone being mixed into your own corridor.
+const PORTAL_VEIL = 0.5;
 // A billboard closer than this to the camera plane is not drawn: its projection
 // is degenerate and it would fill the whole screen with a handful of texels.
 const MIN_SPRITE_DISTANCE = 0.05;
@@ -110,6 +113,11 @@ export function renderFrame({
       ? zones[cellY * size + cellX]
       : 0;
   const themeAt = (cellX, cellY) => info[Math.min(info.length - 1, zonesAt(cellX, cellY))];
+  // The zone the camera stands in: everything outside it is veiled, so a biome
+  // change reads as a portal instead of a patchwork.
+  const cameraZone = zones ? zonesAt(Math.floor(camera.x), Math.floor(camera.y)) : 0;
+  const veilAt = (cellX, cellY) =>
+    zones && zonesAt(cellX, cellY) !== cameraZone ? PORTAL_VEIL : 0;
   const horizonRow = clamp(Math.round(camera.horizon), 1, height - 1);
   const halfProj = camera.proj * HALF;
   const base = info[0];
@@ -156,8 +164,11 @@ export function renderFrame({
 
     let index = row * width * 4;
     for (let column = 0; column < width; column++, index += 4) {
-      const entry = themeAt(Math.floor(worldX), Math.floor(worldY));
+      const floorCellX = Math.floor(worldX);
+      const floorCellY = Math.floor(worldY);
+      const entry = themeAt(floorCellX, floorCellY);
       const ci = entry.skyZenith ? info.indexOf(entry) : 0;
+      const veil = veilAt(floorCellX, floorCellY);
       const source = up ? entry.ceiling : entry.floor;
       if (!source) {
         // An open sky above this cell: the gradient replaces the ceiling tile.
@@ -183,7 +194,7 @@ export function renderFrame({
         texelIndex(source, worldX * FLOOR_TILES, worldY * FLOOR_TILES),
         rowLight[ci],
         entry.fog,
-        rowFog[ci],
+        veil > 0 ? Math.min(1, rowFog[ci] + veil) : rowFog[ci],
       );
       worldX += stepX;
       worldY += stepY;
@@ -277,9 +288,16 @@ export function renderFrame({
         entry.ambient * entry.gain,
         MAX_LIGHT,
       ) * (vertical ? 1 : NS_LIGHT);
-    const fogMix = distance / (FOG_RANGE + distance);
-    const vStep = texHeight / lineHeight;
-    let v = ((start - horizonRow) / lineHeight + HALF) * texHeight;
+    // A wall of the neighbouring biome is veiled too, so a portal never shows
+    // the other stone at full brightness.
+    const fogMix = Math.min(1, distance / (FOG_RANGE + distance) + veilAt(cellX, cellY));
+    // Square texels: the wall is `wallHeight` cells tall but one cell wide, so
+    // the vertical texture span has to be `wallHeight` of the texture, not all
+    // of it. Otherwise every stone is stretched 2.4x horizontally. A door keeps
+    // the full height: a door is as tall as the wall.
+    const vScale = doorTexture ? 1 : camera.wallHeight;
+    const vStep = (texHeight * vScale) / lineHeight;
+    let v = ((start - horizonRow) / lineHeight + HALF) * texHeight * vScale;
     // u is clamped once per column (two edge cells fall outside 0..1 only by
     // float error); v is clamped per row.
     const texX = Math.min(texWidth - 1, Math.max(0, Math.floor(u * texWidth)));
@@ -299,6 +317,7 @@ export function renderFrame({
     camera,
     info,
     themeAt,
+    veilAt,
     textures,
     sprites,
     depth,
@@ -322,7 +341,7 @@ const ALPHA_CUT = 128;
 // wide and `height` tall. The per-column z-buffer hides whatever wall stands in
 // front of any of its pixels, so a sprite in the camera's own cell disappears
 // as soon as the camera steps away from it and a wall takes the frame.
-function drawSprites({ pixels, width, height, camera, themeAt, textures, sprites, depth }) {
+function drawSprites({ pixels, width, height, camera, themeAt, veilAt, textures, sprites, depth }) {
   if (!depth || !Array.isArray(sprites) || sprites.length === 0) return;
 
   const horizon = clamp(camera.horizon, 0, height);
@@ -385,7 +404,10 @@ function drawSprites({ pixels, width, height, camera, themeAt, textures, sprites
       entry.ambient * entry.gain,
       MAX_LIGHT,
     );
-    const fogMix = forward / (FOG_RANGE + forward);
+    const fogMix = Math.min(
+      1,
+      forward / (FOG_RANGE + forward) + veilAt(Math.floor(sprite.x), Math.floor(sprite.y)),
+    );
     const texWidth = texture.width;
     const texHeight = texture.height;
     const texData = texture.data;

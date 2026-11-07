@@ -181,9 +181,18 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   hit every `HIT_INTERVAL`, draws the damage numbers through `drawText` (the only canvas-helper
   drawing on this page) and removes the monster after its death flash. Monsters float with their
   centre on the horizon (`eyeLevel`) and never step closer than `MIN_GAP`.
-- **The walk is stepwise, not a glide.** `speed` (0.6 cells/s) moves the camera from cell centre to
-  cell centre, and `PAUSE_SECONDS` stands still after every step and every turn. Do not turn that
-  back into a continuous walk: at 5 fps a glide reads as a slide.
+- **The walk is stepwise, not a glide, and every phase is a whole number of frames.** At 5 fps:
+  8 frames per cell (`speed: 0.625`), 2 frames of pause after the arrival (`PAUSE_SECONDS: 0.4`),
+  2 frames for a turn (`TURN_SECONDS: 0.4`). The pending turn is stored in `state.pending` and only
+  starts once the pause is over, so a step never runs straight into a rotation. Do not use a
+  duration that is not a multiple of the frame time — it makes the pause and the turn length
+  jitter by a frame, which reads as stuttering.
+- **The wall texture is square.** The wall is `wallHeight` cells tall but one cell wide, so the
+  vertical texture span is `texHeight * wallHeight`; without that factor every stone is stretched
+  2.4x horizontally. Doors are the exception and keep the full height.
+- **A neighbouring biome is veiled (`PORTAL_VEIL`).** Anything outside the camera's own zone is
+  mixed 50% toward its fog colour, so walking into a new biome reads as passing a portal instead of
+  seeing two stone types patched together.
 - **Props never stand in the walking lane.** `placeSprites()` puts every prop tight against a closed
   wall of its cell (`PROP_INSET`) and nothing else in the cell — a prop at a cell centre would be
   walked through. **A door is not a prop:** it is a wall face, registered in `state.doors` for both

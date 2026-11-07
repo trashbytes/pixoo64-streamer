@@ -19,11 +19,12 @@ import {
 import { placeSprites, stepMonsters, propTextures, monsterTextures } from './sprites.js';
 import { renderFrame } from './render.js';
 
-// Turn duration in seconds (dt is in seconds).
+// Turn duration in seconds. 0.4 s is exactly two frames at 5 fps, so a turn
+// lasts the same time every time instead of 1 or 2 frames depending on where the
+// frame boundary falls.
 const TURN_SECONDS = 0.4;
-// After every step and every turn the walker stands still for a moment: the
-// movement is a sequence, not one continuous glide.
-const PAUSE_SECONDS = 0.3;
+// A breath after every step and after every turn, again a whole number of frames.
+const PAUSE_SECONDS = 0.4;
 // A stalled loop must not teleport the camera through a wall.
 const MAX_STEP = 0.5;
 const FOV = (66 * Math.PI) / 180;
@@ -75,8 +76,10 @@ const state = {
   fight: { timer: 0, numbers: [] },
   doors: new Map(),
   // The walk is a sequence of steps and turns with a breath in between, not one
-  // continuous glide: `pause` counts down the rest after a step or a turn.
+  // continuous glide: `pause` counts down the rest after a step or a turn, and
+  // `pending` is the turn that starts when the pause is over.
   pause: 0,
+  pending: null,
   props: [],
   monsters: [],
   // Seeded from the maze seed, so the same maze always dresses the same way.
@@ -245,6 +248,13 @@ function move(dt) {
     if (advanceTurn(dt)) state.pause = PAUSE_SECONDS;
     return;
   }
+  if (state.pending !== null) {
+    const target = state.pending;
+    state.pending = null;
+    startTurn(target);
+    advanceTurn(dt);
+    return;
+  }
 
   const horizontal = isHorizontal();
   const forward = currentDir();
@@ -275,13 +285,10 @@ function move(dt) {
   // Start the turn with the leftover slice of this frame: otherwise the frame
   // that arrives at a junction is still drawn facing the closed wall, which is
   // a flat grey screen on the panel.
-  if (next !== forward) {
-    startTurn(next);
-    if (advanceTurn(Math.max(0, dt - distance / state.speed))) state.pause = PAUSE_SECONDS;
-  } else {
-    // Straight on: a short breath at the cell centre before the next step.
-    state.pause = PAUSE_SECONDS;
-  }
+  // Every arrival at a cell centre pauses first; a turn only starts once that
+  // pause is over, so a step never runs straight into a rotation.
+  state.pause = PAUSE_SECONDS;
+  state.pending = next !== forward ? next : null;
 }
 
 // The page writes the 64x64 frame itself instead of using the drawing helpers:
@@ -482,7 +489,7 @@ export default definePage(import.meta.url, {
   defaults: {
     // 13x13 leaves room for three 3x3 rooms with a one-cell gap each.
     size: 13,
-    speed: 0.6,
+    speed: 0.625,
     maxZones: 3,
     rooms: 3,
     mobHp: 3,
@@ -493,7 +500,7 @@ export default definePage(import.meta.url, {
 
   setup({ settings, assets, store, log }) {
     state.size = number(settings.size, 13);
-    state.speed = number(settings.speed, 0.6);
+    state.speed = number(settings.speed, 0.625);
     state.rooms = number(settings.rooms, 3);
     state.horizon = number(settings.horizon, 32);
     // The context allocates the ImageData; its `.data` is what the renderer fills.
@@ -510,7 +517,7 @@ export default definePage(import.meta.url, {
 
   async render({ settings, store, action, framerate, log }) {
     // Settings are re-read every frame: a capture run edits config.yaml.
-    state.speed = number(settings.speed, 0.6);
+    state.speed = number(settings.speed, 0.625);
     state.horizon = number(settings.horizon, 32);
     state.maxZones = number(settings.maxZones, 3);
     state.rooms = number(settings.rooms, 3);

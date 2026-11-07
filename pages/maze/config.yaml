@@ -9,8 +9,9 @@ framerate: 5
 background: true
 settings:
   size: 13       # odd cell grid dimension (border ring stays solid)
-  speed: 0.6     # walking speed in cells per second; the walk pauses after
-                 # every step and every turn (5 fps: keep it well under 1)
+  speed: 0.625   # walking speed in cells per second: 8 frames per cell at 5 fps.
+                 # The walk pauses 2 frames after every step and every turn, and a
+                 # turn lasts 2 frames, so the rhythm is the same every time.
   seed: 0        # 0 means "random at generation time"
   horizon: 32    # screen row the horizon sits on
   maxZones: 3    # biomes per maze, 2..3; each zone gets a different one
