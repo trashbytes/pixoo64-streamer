@@ -1,12 +1,15 @@
 // "3D Maze" screensaver style page: a randomly generated dungeon labyrinth
-// walked in first person, one whole-pixel raycast strip per screen column.
+// walked in first person, texture-mapped per pixel by render.js.
 //
 // All animation state lives in module scope (the maze is not a store value);
-// only the seed is persisted, and only on `select`.
+// only the seed and the biome are persisted, and only on `select` / at setup.
 
+import { createCanvas } from 'canvas';
 import { definePage } from '#pages/page-kit.js';
-import { resolution, drawBox } from '#core/canvas.js';
-import { generateMaze, isWalkable, isOpen } from './maze.js';
+import { resolution, context } from '#core/canvas.js';
+import { generateMaze, mulberry32, isWalkable, isOpen } from './maze.js';
+import { THEMES, pickTheme } from './themes.js';
+import { renderFrame } from './render.js';
 
 // Turn duration in seconds (dt is in seconds).
 const TURN_SECONDS = 0.4;
@@ -21,8 +24,6 @@ const PROJ = 32 / Math.tan(FOV / 2);
 // 0.5 cells (which happens at every junction) — a screensaver must never lose
 // floor and ceiling. 0.42 keeps the passage readable at every distance.
 const WALL_HEIGHT = 0.42;
-// Stone courses as a fraction of the wall height.
-const MORTAR_COURSES = [0.3, 0.72];
 
 const NORTH = 0;
 const EAST = 1;
@@ -40,18 +41,7 @@ const DIR_ANGLE = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
 // y grows downwards), E lengthens x, S lengthens y, W shortens x.
 const DIR_STEP = [-1, 1, 1, -1];
 
-// Four discrete shade steps, E/W faces lighter than N/S so corners read as
-// corners. No per-pixel blending.
-const SHADE_EW = ['#d2d2d2', '#a4a4a4', '#787878', '#525252'];
-const SHADE_NS = ['#a8a8a8', '#808080', '#5c5c5c', '#3e3e3e'];
-// The mortar courses are one darker step of the same face, so a wall keeps its
-// side shading.
-const MORTAR_EW = ['#9c9c9c', '#787878', '#565656', '#3a3a3a'];
-const MORTAR_NS = ['#777777', '#5a5a5a', '#404040', '#2b2b2b'];
-// Ceiling fades up, floor fades down: a static vertical ramp is geometrically
-// right, because walking straight on does not move the horizon.
-const CEILING_STEPS = ['#1b1b24', '#20202a', '#262631'];
-const FLOOR_STEPS = ['#2c2c37', '#363642', '#404050', '#4a4a5a'];
+// Wall and floor shading comes from the theme textures: no flat shade ramps.
 
 const state = {
   maze: null,
@@ -63,7 +53,15 @@ const state = {
   dir: EAST,
   heading: DIR_ANGLE[EAST],
   turn: null,
+  theme: THEMES[0],
 };
+
+// Asset key -> { width, height, data } pixel buffers, converted once in setup.
+const textures = {};
+// The frame buffer and its ImageData, allocated once and reused every frame.
+let imageData = null;
+// One warning per missing texture, not one per frame.
+const missingReported = new Set();
 
 function resetCamera() {
   state.turn = null;
@@ -73,9 +71,13 @@ function resetCamera() {
   state.heading = DIR_ANGLE[state.dir];
 }
 
-function regenerate(seed) {
+function regenerate(seed, themeName, log) {
   state.maze = generateMaze({ size: state.size, seed });
+  // The theme is picked from the maze's own seeded random, so the same seed
+  // always yields the same biome; a theme name in the settings forces it.
+  state.theme = pickTheme(themeName, mulberry32(state.maze.seed));
   resetCamera();
+  if (log) log.info(`maze ${state.maze.seed} ${state.theme.name}`);
 }
 
 function cellOf(value) {
@@ -200,106 +202,39 @@ function move(dt) {
   }
 }
 
-// DDA over the cell grid. The maze walls are zero-thickness cell boundaries,
-// so a ray does not stop at a solid cell: it stops at the first boundary whose
-// wall bit is closed. Crossing an open boundary steps into the next cell.
-// Returns the perpendicular distance and the world coordinate along the face.
-function castRay(rayX, rayY) {
-  let cellX = Math.floor(state.x);
-  let cellY = Math.floor(state.y);
-  const deltaX = rayX === 0 ? Infinity : Math.abs(1 / rayX);
-  const deltaY = rayY === 0 ? Infinity : Math.abs(1 / rayY);
-  const stepX = rayX < 0 ? -1 : 1;
-  const stepY = rayY < 0 ? -1 : 1;
-  let sideX = rayX < 0 ? (state.x - cellX) * deltaX : (cellX + 1 - state.x) * deltaX;
-  let sideY = rayY < 0 ? (state.y - cellY) * deltaY : (cellY + 1 - state.y) * deltaY;
-  const limit = state.maze.size * 2;
-
-  for (let i = 0; i < limit; i++) {
-    const vertical = sideX < sideY;
-    const distance = vertical ? sideX : sideY;
-    const dir = vertical ? (stepX > 0 ? EAST : WEST) : stepY > 0 ? SOUTH : NORTH;
-
-    if (!isOpen(state.maze, cellX, cellY, dir)) {
-      const along = vertical
-        ? state.y + distance * rayY
-        : state.x + distance * rayX;
-      return { distance: Math.max(1e-4, distance), along, vertical };
-    }
-
-    if (vertical) {
-      sideX += deltaX;
-      cellX += stepX;
-    } else {
-      sideY += deltaY;
-      cellY += stepY;
-    }
-  }
-  return null;
-}
-
-function shadeIndex(distance) {
-  if (distance < 1.5) return 0;
-  if (distance < 3) return 1;
-  if (distance < 6) return 2;
-  return 3;
-}
-
+// The page writes the 64x64 frame itself instead of using the drawing helpers:
+// a raycaster samples a texture per pixel (floor, ceiling and wall texels),
+// which drawBox/drawAsset cannot express. The frame is still handed to the
+// shared canvas exactly once, as one putImageData call.
 function drawScene() {
   const width = resolution.x;
   const height = resolution.y;
-  const horizon = Math.min(height - 1, Math.max(1, Math.round(state.horizon)));
-
-  const ceilingRows = horizon - 1;
-  const floorRows = height - horizon;
-  for (let i = 0; i < CEILING_STEPS.length; i++) {
-    const y0 = Math.floor((ceilingRows * i) / CEILING_STEPS.length);
-    const y1 = Math.floor((ceilingRows * (i + 1)) / CEILING_STEPS.length);
-    drawBox({ x: 0, y: y0, width, height: y1 - y0, fillStyle: CEILING_STEPS[i] });
-  }
-  for (let i = 0; i < FLOOR_STEPS.length; i++) {
-    const y0 = horizon + Math.floor((floorRows * i) / FLOOR_STEPS.length);
-    const y1 = horizon + Math.floor((floorRows * (i + 1)) / FLOOR_STEPS.length);
-    drawBox({ x: 0, y: y0, width, height: y1 - y0, fillStyle: FLOOR_STEPS[i] });
-  }
-
   const dirX = Math.cos(state.heading);
   const dirY = Math.sin(state.heading);
   const plane = Math.tan(FOV / 2);
-  const planeX = -dirY * plane;
-  const planeY = dirX * plane;
 
-  for (let column = 0; column < width; column++) {
-    const cameraX = (2 * (column + 0.5)) / width - 1;
-    const hit = castRay(dirX + planeX * cameraX, dirY + planeY * cameraX);
-    if (!hit) continue;
-
-    const step = shadeIndex(hit.distance);
-    const ns = !hit.vertical;
-    const lineHeight = Math.max(1, Math.round((PROJ * WALL_HEIGHT) / hit.distance));
-    const start = Math.max(0, Math.round(horizon - lineHeight / 2));
-    const end = Math.min(height, start + lineHeight);
-    if (end <= start) continue;
-
-    drawBox({
-      x: column,
-      y: start,
-      width: 1,
-      height: end - start,
-      fillStyle: (ns ? SHADE_NS : SHADE_EW)[step],
-    });
-
-    // Two horizontal mortar courses at fixed world heights: they converge on
-    // the horizon with distance, so the wall reads as stone courses instead of
-    // a flat bar, and a diagonal wall stays a straight edge.
-    const mortar = (ns ? MORTAR_NS : MORTAR_EW)[step];
-    const thickness = Math.max(1, Math.round(lineHeight / 16));
-    for (const fraction of MORTAR_COURSES) {
-      const row = start + Math.round(fraction * lineHeight);
-      if (row < start || row + thickness > end) continue;
-      drawBox({ x: column, y: row, width: 1, height: thickness, fillStyle: mortar });
-    }
-  }
+  renderFrame({
+    pixels: imageData.data,
+    width,
+    height,
+    maze: state.maze,
+    camera: {
+      x: state.x,
+      y: state.y,
+      heading: state.heading,
+      horizon: state.horizon,
+      dirX,
+      dirY,
+      planeX: -dirY * plane,
+      planeY: dirX * plane,
+      focal: width / 2,
+      proj: PROJ,
+      wallHeight: WALL_HEIGHT,
+    },
+    theme: state.theme,
+    textures,
+  });
+  context.putImageData(imageData, 0, 0);
 }
 
 function cameraIsSane() {
@@ -319,34 +254,97 @@ function number(value, fallback) {
   return Number.isFinite(Number(value)) ? Number(value) : fallback;
 }
 
+// Contrast stretch around the texture's mean: out = mean + (in - mean) * k.
+// A per-channel stretch would shift the hue, so the factor comes from the mean
+// luminance and scales all three channels by the same amount.
+function boostContrast(data, strength = 1.25) {
+  let sum = 0;
+  const count = data.length / 4;
+  for (let i = 0; i < data.length; i += 4) {
+    sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+  }
+  const mean = sum / count;
+  for (let i = 0; i < data.length; i += 4) {
+    for (let channel = 0; channel < 3; channel++) {
+      const value = data[i + channel];
+      const stretched = value + (value - mean) * (strength - 1);
+      data[i + channel] = stretched < 0 ? 0 : stretched > 255 ? 255 : stretched;
+    }
+  }
+}
+
+// Every texture a theme can reference, converted once into an RGBA pixel
+// buffer: a 32x32 Image drawn 1:1 into an offscreen canvas and read back. A
+// missing asset is logged once and simply left out of the map, so the renderer
+// falls back to its flat colour instead of throwing.
+function convertTextures(assets, log) {
+  const keys = new Set();
+  for (const theme of THEMES) {
+    for (const key of [theme.wall, theme.floor, theme.ceiling]) {
+      if (key) keys.add(key);
+    }
+  }
+
+  for (const key of keys) {
+    const image = assets?.[key];
+    if (!image || Array.isArray(image) || !image.width || !image.height) {
+      if (!missingReported.has(key)) {
+        missingReported.add(key);
+        log?.warn(`texture "${key}" is missing, falling back to a flat colour`);
+      }
+      delete textures[key];
+      continue;
+    }
+    const canvas = createCanvas(image.width, image.height);
+    const offscreen = canvas.getContext('2d', { willReadFrequently: true });
+    offscreen.imageSmoothingEnabled = false;
+    offscreen.drawImage(image, 0, 0);
+    const { data } = offscreen.getImageData(0, 0, image.width, image.height);
+    // The tiles are drawn for a 320x200 screen; at 64x64 a flat stone tile turns
+    // into a grey field. Stretch the contrast around each texture's own mean so
+    // the mortar lines and speckles survive the downscale.
+    boostContrast(data);
+    textures[key] = { width: image.width, height: image.height, data };
+  }
+}
+
 export default definePage(import.meta.url, {
   defaults: {
     size: 11,
     speed: 1.5,
     seed: 0,
     horizon: 32,
+    theme: 'auto',
   },
 
-  setup({ settings, store }) {
+  setup({ settings, assets, store, log }) {
     state.size = number(settings.size, 11);
     state.speed = number(settings.speed, 1.5);
     state.horizon = number(settings.horizon, 32);
-    // The store keeps the last seed: a 0 in the config means "random once,
-    // then stay deterministic across restarts".
+    // The context allocates the ImageData; its `.data` is what the renderer fills.
+    imageData = context.createImageData(resolution.x, resolution.y);
+    convertTextures(assets, log);
+    // The store keeps the last seed and its biome: a 0 in the config means
+    // "random once, then stay deterministic across restarts". A stored seed
+    // reproduces its biome, so the stored `theme` only records the last one.
     const stored = number(store.get('seed', 0), 0);
-    regenerate(stored >>> 0 || number(settings.seed, 0) >>> 0);
+    const themeName = String(settings.theme ?? 'auto');
+    regenerate(stored >>> 0 || number(settings.seed, 0) >>> 0, themeName, log);
+    Promise.resolve(store.set('theme', state.theme.name)).catch(() => {});
   },
 
-  async render({ settings, store, action, framerate }) {
+  async render({ settings, store, action, framerate, log }) {
     // Settings are re-read every frame: a capture run edits config.yaml.
     state.speed = number(settings.speed, 1.5);
     state.horizon = number(settings.horizon, 32);
+    const themeName = String(settings.theme ?? 'auto');
 
     if (action === 'select') {
       const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
-      regenerate(seed);
+      regenerate(seed, themeName, log);
       drawScene();
       await store.set('seed', seed);
+      await store.set('theme', state.theme.name);
       return;
     }
 
@@ -362,7 +360,7 @@ export default definePage(import.meta.url, {
     // dt in seconds: speed is cells per second, so the step is framerate-aware.
     const fps = number(framerate, 10) || 10;
     move(1 / fps);
-    if (!cameraIsSane()) regenerate(state.maze?.seed || 1);
+    if (!cameraIsSane()) regenerate(state.maze?.seed || 1, themeName, log);
     drawScene();
   },
 });
