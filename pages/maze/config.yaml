@@ -1,0 +1,12 @@
+# "3D Maze" screensaver page: a random dungeon walked in first person.
+# Not part of the automatic rotation — the page runs only when it is paged to
+# (or listed in display.rotation.only).
+enabled: true
+order: 4
+framerate: 10
+background: true
+settings:
+  size: 11     # odd cell grid dimension (border ring stays solid)
+  speed: 1.5   # walking speed, cells per second
+  seed: 0      # 0 means "random at generation time"
+  horizon: 32  # screen row the horizon sits on

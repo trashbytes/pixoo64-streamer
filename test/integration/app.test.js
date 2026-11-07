@@ -60,7 +60,7 @@ test('a Home Assistant state change switches the page', async (t) => {
   await waitFor(async () => (await statusOf(app.port)).activePage === 'clock');
   const after = await statusOf(app.port);
   assert.equal(after.activePage, 'clock');
-  assert.equal(after.pages, 4);
+  assert.equal(after.pages, 5);
 });
 
 // D2 regression: the knob is an event entity whose `event_type` attribute
@@ -197,7 +197,7 @@ test('GET /health and GET /api/pages answer as documented', async (t) => {
   assert.equal(pages.status, 200);
   assert.deepEqual(
     pages.body.map((page) => page.name),
-    ['gifs', 'clock', 'weather', 'temps'],
+    ['gifs', 'clock', 'weather', 'temps', 'maze'],
   );
   for (const page of pages.body) {
     assert.equal(typeof page.name, 'string');
@@ -218,15 +218,15 @@ test('the app boots without Home Assistant with the pages that do not need it', 
   const status = await statusOf(app.port);
   assert.equal(status.homeassistant.configured, false);
   assert.equal(status.homeassistant.connected, false);
-  // The clock page defaults to the system time source, so it loads without HA;
-  // weather and temps declare `requires: homeassistant` and are skipped.
-  assert.equal(status.pages, 2);
+  // The clock and maze pages need no data, so they load without HA; weather and
+  // temps declare `requires: homeassistant` and are skipped.
+  assert.equal(status.pages, 3);
   assert.equal(status.activePage, 'gifs');
 
   const pages = await getJson(app.port, '/api/pages');
   assert.deepEqual(
     pages.body.map((page) => page.name),
-    ['gifs', 'clock'],
+    ['gifs', 'clock', 'maze'],
   );
 });
 

@@ -79,6 +79,10 @@ step or pause ignores them. New pages follow this table instead of inventing act
 Anything else is a page-specific extra. The browser preview mirrors the vocabulary: `◀ ▶`
 send `prev_page`/`next_page`, `⟲ ⏯ ⟳` send `left`/`select`/`right`.
 
+One documented exception: on `maze`, `left`/`right` turn the camera 90° in place and `select`
+generates a new maze (the walk is never paused, so the page has nothing to play/pause). Do not
+"fix" it back to the table.
+
 ## Pages
 
 A page is a directory under `pages/` (`page.js` + `config.yaml` + optional `assets/`).
@@ -157,7 +161,8 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   twice.
 - **`store.set()` rewrites the whole state file** — call it on an action or a slow timer,
   never once per frame.
-- **The rotation order is part of the product**: `gifs` 0, `clock` 1, `weather` 2, `temps` 3.
+- **The rotation order is part of the product**: `gifs` 0, `clock` 1, `weather` 2, `temps` 3,
+  `maze` 4.
 
 ## Development and deployment
 
