@@ -155,3 +155,51 @@ export function isOpen(maze, x, y, dir) {
 
 // Directions are ordered N, E, S, W (the bit order above).
 export { DX as DIR_X, DY as DIR_Y, WALL as DIR_BIT, OPPOSITE as DIR_OPPOSITE };
+
+// A planned walk through the maze: breadth-first from `from` to the farthest
+// cell, returning the cell indices to walk through (the start cell excluded).
+// A breadth-first path never revisits a cell, so the walk cannot go in circles,
+// and it always ends somewhere far from where it started.
+export function planRoute({ maze, from }) {
+  const size = maze.size;
+  const startCell = from.y * size + from.x;
+  const distance = new Int32Array(size * size).fill(-1);
+  const parent = new Int32Array(size * size).fill(-1);
+  const queue = [startCell];
+  distance[startCell] = 0;
+
+  for (let head = 0; head < queue.length; head++) {
+    const cell = queue[head];
+    const x = cell % size;
+    const y = (cell - x) / size;
+    for (let dir = 0; dir < 4; dir++) {
+      if ((maze.walls[cell] & WALL[dir]) !== 0) continue;
+      const nx = x + DX[dir];
+      const ny = y + DY[dir];
+      if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+      const next = ny * size + nx;
+      if (distance[next] >= 0) continue;
+      distance[next] = distance[cell] + 1;
+      parent[next] = cell;
+      queue.push(next);
+    }
+  }
+
+  // The farthest cell is the chapter's exit. Ties keep the first one found, so
+  // the route is deterministic for a given maze.
+  let exit = startCell;
+  let best = 0;
+  for (let cell = 0; cell < distance.length; cell++) {
+    if (distance[cell] > best) {
+      best = distance[cell];
+      exit = cell;
+    }
+  }
+
+  const route = [];
+  for (let cell = exit; cell !== startCell && cell >= 0; cell = parent[cell]) {
+    route.push(cell);
+  }
+  route.reverse();
+  return { route, exit };
+}

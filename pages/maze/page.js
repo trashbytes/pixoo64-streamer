@@ -7,8 +7,8 @@
 import { createCanvas } from 'canvas';
 import { definePage } from '#pages/page-kit.js';
 import { resolution, context, drawText } from '#core/canvas.js';
-import { generateMaze, mulberry32, isWalkable, isOpen } from './maze.js';
-import { THEMES, assignZones } from './themes.js';
+import { generateMaze, mulberry32, planRoute, isWalkable, isOpen } from './maze.js';
+import { THEMES, buildZones } from './themes.js';
 import {
   engagedMonster,
   DEATH_SECONDS,
@@ -75,6 +75,12 @@ const state = {
   // Encounter state: the hit timer and the damage numbers still on screen.
   fight: { timer: 0, numbers: [] },
   doors: new Map(),
+  // The journey: a biome per chapter, walked along a planned route so the walk
+  // never loops, and a lead corridor that keeps the previous biome at the start.
+  chapter: 0,
+  prevTheme: null,
+  route: [],
+  needChapter: false,
   // The walk is a sequence of steps and turns with a breath in between, not one
   // continuous glide: `pause` counts down the rest after a step or a turn, and
   // `pending` is the turn that starts when the pause is over.
@@ -103,21 +109,31 @@ function resetCamera() {
   state.heading = DIR_ANGLE[state.dir];
 }
 
+// How many cells of the route keep the previous biome: the corridor the walker
+// has to take before a new biome starts.
+const LEAD_CELLS = 6;
+
 function regenerate(seed, themeName, log) {
   state.maze = generateMaze({ size: state.size, seed, rooms: state.rooms });
-  // Biomes are part of the maze, not of the frame: the zones are seeded from
-  // the maze seed, so the same seed always yields the same map. A theme name in
-  // the settings forces one biome on the whole maze.
   state.random = mulberry32((state.maze.seed ^ 0x5bd1e995) >>> 0);
-  const { zones, themes } = assignZones({
+  // The route is planned once per chapter: a breadth-first path to the farthest
+  // cell, so the walk follows it and can never loop.
+  const planned = planRoute({ maze: state.maze, from: { x: 1, y: 1 } });
+  state.route = planned.route;
+  // The lead corridor is the start cell plus the first cells of the route: they
+  // keep the previous biome, so a new biome always begins after a long corridor.
+  const lead = [1 * state.maze.size + 1, ...state.route.slice(0, LEAD_CELLS)];
+  const { zones, themes } = buildZones({
     maze: state.maze,
+    chapter: state.chapter,
+    leadCells: lead,
+    previous: state.prevTheme,
     themeName,
-    random: state.random,
-    maxZones: number(state.maxZones, 3),
   });
   state.zones = zones;
   state.themes = themes;
-  state.theme = themes[0];
+  state.theme = themes[themes.length - 1];
+  state.needChapter = false;
   resetCamera();
   const zoneTheme = (x, y) => state.themes[state.zones[y * state.maze.size + x]] ?? state.themes[0];
   const placed = placeSprites({
@@ -146,10 +162,12 @@ function regenerate(seed, themeName, log) {
   for (const monster of state.monsters) monster.hp = state.mobHp;
   state.fight = { timer: 0, numbers: [] };
   if (log) {
-    const names = state.themes.map((theme) => theme.name).join(', ');
+    const names = state.themes.map((theme) => theme.name).join(' > ');
     const props = state.props.map((prop) => assetName(prop.texture)).join(', ');
     const monsters = state.monsters.map((monster) => assetName(monster.texture)).join(', ');
-    log.info(`maze ${state.maze.seed} zones [${names}]`);
+    log.info(
+      `maze ${state.maze.seed} chapter ${state.chapter} biomes [${names}] route ${state.route.length} cells`,
+    );
     log.info(`sprites: ${state.props.length} props [${props}], monsters [${monsters}]`);
   }
 }
@@ -277,18 +295,50 @@ function move(dt) {
 
   const x = cellOf(state.x);
   const y = cellOf(state.y);
-  const next = chooseExit(x, y, forward);
-  if (!isOpen(state.maze, x, y, next)) {
-    regenerate(state.maze.seed);
+  // The walk follows the planned route, never a random exit, so it cannot loop.
+  while (state.route.length > 0 && state.route[0] === y * state.maze.size + x) {
+    state.route.shift();
+  }
+  const next = routeDir(x, y);
+  if (next === null) {
+    // The chapter's route ends here; render() builds the next chapter, whose
+    // first cells keep the current biome so the switch happens after a long
+    // corridor.
+    state.needChapter = true;
     return;
   }
-  // Start the turn with the leftover slice of this frame: otherwise the frame
-  // that arrives at a junction is still drawn facing the closed wall, which is
-  // a flat grey screen on the panel.
   // Every arrival at a cell centre pauses first; a turn only starts once that
   // pause is over, so a step never runs straight into a rotation.
   state.pause = PAUSE_SECONDS;
   state.pending = next !== forward ? next : null;
+}
+
+// Compass direction from the camera's cell to the next route cell, or null when
+// the route is finished.
+// A new maze for the next chapter: the seed is derived from the current one, so
+// the same journey repeats after a restart with the same stored seed.
+function nextChapterSeed() {
+  return (Math.imul(state.maze.seed ^ 0x9e3779b9, 1664525) + 1013904223) >>> 0 || 1;
+}
+
+// The next biome in the fixed order, entered through a lead corridor of the
+// previous one.
+function nextChapter(themeName, log) {
+  state.prevTheme = state.theme;
+  state.chapter += 1;
+  regenerate(nextChapterSeed(), themeName, log);
+}
+
+function routeDir(cellX, cellY) {
+  const target = state.route[0];
+  if (target === undefined) return null;
+  const size = state.maze.size;
+  const tx = target % size;
+  const ty = (target - tx) / size;
+  if (tx > cellX) return EAST;
+  if (tx < cellX) return WEST;
+  if (ty > cellY) return SOUTH;
+  return NORTH;
 }
 
 // The page writes the 64x64 frame itself instead of using the drawing helpers:
@@ -499,6 +549,8 @@ export default definePage(import.meta.url, {
   },
 
   setup({ settings, assets, store, log }) {
+    state.chapter = 0;
+    state.prevTheme = null;
     state.size = number(settings.size, 13);
     state.speed = number(settings.speed, 0.625);
     state.rooms = number(settings.rooms, 3);
@@ -526,6 +578,7 @@ export default definePage(import.meta.url, {
 
     if (action === 'select') {
       const seed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
+      state.prevTheme = null;
       regenerate(seed, themeName, log);
       drawScene();
       await store.set('seed', seed);
@@ -573,6 +626,7 @@ export default definePage(import.meta.url, {
     }
 
     runFight(engaged, dt, log);
+    if (state.needChapter) nextChapter(themeName, log);
     drawScene();
   },
 });

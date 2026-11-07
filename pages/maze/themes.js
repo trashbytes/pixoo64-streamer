@@ -131,136 +131,34 @@ function stepDistances(maze, roots) {
   return distance;
 }
 
-// Two or three biomes per maze, split by corridor distance: the walker crosses
-// an invisible border and the next corridor is somewhere else entirely.
+// One biome per maze chapter, with a lead corridor: the first cells of the route
+// belong to the *previous* biome, so a new biome only starts after a long
+// corridor. The chapter order is the order of THEMES — the walk moves on to the
+// next biome every time it reaches the end of its route.
 //
-// Returns { zones, themes } where zones[cell] indexes themes. A forced theme
-// name gives every cell that one biome.
-export function assignZones({ maze, themeName = 'auto', random, maxZones = 3 }) {
-  // A room is one place: every cell of it takes the biome that most of its cells
-  // already fell into, so a biome border never runs through a room (the walker
-  // always crosses it in a one-cell corridor).
-  const settleRooms = (zones) => {
-    for (const room of maze.rooms ?? []) {
-      const tally = new Map();
-      for (let y = room.y; y < room.y + room.height; y++) {
-        for (let x = room.x; x < room.x + room.width; x++) {
-          const zone = zones[y * maze.size + x];
-          tally.set(zone, (tally.get(zone) ?? 0) + 1);
-        }
-      }
-      let bestZone = 0;
-      let bestCount = -1;
-      for (const [zone, count] of tally) {
-        if (count > bestCount) {
-          bestCount = count;
-          bestZone = zone;
-        }
-      }
-      for (let y = room.y; y < room.y + room.height; y++) {
-        for (let x = room.x; x < room.x + room.width; x++) {
-          zones[y * maze.size + x] = bestZone;
-        }
-      }
-    }
-    return zones;
-  };
+// Returns { zones, themes }: zones[cell] indexes themes; every walkable cell of
+// the chapter uses the chapter biome, the `lead` cells keep the previous one.
+export function buildZones({ maze, chapter, leadCells = [], previous = null, themeName = 'auto' }) {
   const size = maze.size;
   const forced =
     typeof themeName === 'string' && themeName !== 'auto'
       ? THEMES.find((theme) => theme.name === themeName)
       : null;
-  if (forced) {
-    return { zones: new Uint8Array(size * size), themes: [forced] };
-  }
 
-  const walkable = [];
-  for (let y = 1; y <= size - 2; y++) {
-    for (let x = 1; x <= size - 2; x++) walkable.push(y * size + x);
-  }
-  if (walkable.length === 0) {
-    return { zones: new Uint8Array(size * size), themes: [THEMES[0]] };
-  }
-
-  const count = Math.min(maxZones, 2 + pickIndex(2, random), THEMES.length);
-  const seeds = [walkable[pickIndex(walkable.length, random)]];
+  const current = forced ?? THEMES[((chapter % THEMES.length) + THEMES.length) % THEMES.length];
   const zones = new Uint8Array(size * size);
+  if (forced || !previous || leadCells.length === 0) {
+    return { zones, themes: [current] };
+  }
 
-  // The next seed is the cell farthest (in steps) from every seed so far, so
-  // the biomes end up in different corners instead of next door.
-  for (let i = 1; i < count; i++) {
-    const distance = stepDistances(maze, seeds);
-    let best = -1;
-    let bestDistance = -1;
-    for (const cell of walkable) {
-      if (!Number.isFinite(distance[cell])) continue;
-      if (distance[cell] > bestDistance) {
-        bestDistance = distance[cell];
-        best = cell;
-      }
+  // Slot 0 is the previous biome (only on the corridor cells), slot 1 the new one.
+  for (const cell of leadCells) zones[cell] = 0;
+  for (let y = 1; y <= size - 2; y++) {
+    for (let x = 1; x <= size - 2; x++) {
+      const cell = y * size + x;
+      if (leadCells.includes(cell)) continue;
+      zones[cell] = 1;
     }
-    if (best < 0) break;
-    seeds.push(best);
   }
-
-  // Every cell belongs to the nearest seed; the lowest index wins ties.
-  const distances = seeds.map((seed) => stepDistances(maze, [seed]));
-  const tally = new Array(seeds.length).fill(0);
-  for (const cell of walkable) {
-    let bestSeed = 0;
-    let bestDistance = Infinity;
-    for (let i = 0; i < seeds.length; i++) {
-      if (distances[i][cell] < bestDistance) {
-        bestDistance = distances[i][cell];
-        bestSeed = i;
-      }
-    }
-    zones[cell] = bestSeed;
-    tally[bestSeed]++;
-  }
-
-  // A zone that ended up tiny only flashes past as a colour glitch, so it is
-  // folded into its neighbours.
-  const minimum = Math.max(6, Math.floor(walkable.length * 0.12));
-  const kept = [];
-  for (let i = 0; i < seeds.length; i++) {
-    if (tally[i] >= minimum) kept.push(i);
-  }
-  if (kept.length === 0) kept.push(0);
-
-  // Every kept zone gets its own biome, so two zones are never the same place.
-  const order = THEMES.map((_, index) => index);
-  for (let i = order.length - 1; i > 0; i--) {
-    const j = pickIndex(i + 1, random);
-    const swap = order[i];
-    order[i] = order[j];
-    order[j] = swap;
-  }
-  const zonesThemes = [];
-  const remap = new Map();
-  kept.forEach((seedIndex, slot) => {
-    remap.set(seedIndex, slot);
-    zonesThemes.push(THEMES[order[slot % order.length]]);
-  });
-
-  for (const cell of walkable) {
-    const seedIndex = zones[cell];
-    if (remap.has(seedIndex)) {
-      zones[cell] = remap.get(seedIndex);
-      continue;
-    }
-    // Folded zone: take the biome of the nearest kept zone.
-    let bestSlot = 0;
-    let bestDistance = Infinity;
-    for (const [candidate, slot] of remap) {
-      const distance = distances[candidate][cell];
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        bestSlot = slot;
-      }
-    }
-    zones[cell] = bestSlot;
-  }
-
-  return { zones: settleRooms(zones), themes: zonesThemes };
+  return { zones, themes: [previous, current] };
 }
