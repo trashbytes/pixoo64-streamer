@@ -174,7 +174,7 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   one-cell corridor or doorway.
 - **Rooms are carved, not built.** `generateMaze({ rooms })` opens the inner walls of a 3x3 (or
   4x3) rectangle and leaves its perimeter alone, so a room is entered through the openings the maze
-  already carved. Props and a door go inside rooms, not into dead ends.
+  already carved. A room's wall gets a door, a banner and a torch, never a floor prop.
 - **An encounter freezes the walk, but only with the view settled.** A monster within `ENGAGE` cells
   ahead and in line of sight stops `move()` and the turn handling — and only when no turn is in
   flight (`state.turn === null`), so a mob is never fought mid-rotation. `runFight()` then lands one
@@ -187,20 +187,22 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   starts once the pause is over, so a step never runs straight into a rotation. Do not use a
   duration that is not a multiple of the frame time — it makes the pause and the turn length
   jitter by a frame, which reads as stuttering.
-- **The wall texture is square.** The wall is `wallHeight` cells tall but one cell wide, so the
-  vertical texture span is `texHeight * wallHeight`; without that factor every stone is stretched
-  2.4x horizontally. Doors are the exception and keep the full height.
+- **A wall face is one cell wide and one cell tall (`WALL_HEIGHT = 1`), so one 32x32 tile covers it
+  once.** Never squash, crop or re-tile the wall art to fit: two neighbouring cells show two tiles
+  side by side, undistorted. Decorations (door, banner, wall torch) are drawn over the biome's own
+  stone and alpha-composited into it, so their transparent texels show stone instead of black.
 - **A neighbouring biome is veiled (`PORTAL_VEIL`).** Anything outside the camera's own zone is
   mixed 50% toward its fog colour, so walking into a new biome reads as passing a portal instead of
   seeing two stone types patched together.
-- **Props never stand in the walking lane.** `placeSprites()` puts every prop tight against a closed
-  wall of its cell (`PROP_INSET`) and nothing else in the cell — a prop at a cell centre would be
-  walked through. **A door is not a prop:** it is a wall face, registered in `state.doors` for both
-  of its cells (the DDA reports the cell the ray stands in), and the renderer textures that face
-  with the door instead of the biome's stone.
+- **Nothing stands on the floor.** Every decoration is a wall face: a door, a banner or a wall torch,
+  registered in `state.faces` for both of its cells (the DDA reports the cell the ray stands in) and
+  textured onto that face instead of the biome's stone. Wall torches also carry a light
+  (`state.torches` -> `lights`), and the walker's own torch lights the near floor and walls
+  (`handGlowAt`); the light is a warm hue shift, not added brightness, and every channel goes through
+  the highlight roll-off in `writePixel`, which is what keeps a lit ceiling from clipping to white.
 - **`maze` is the one page that writes its own frame.** `pages/maze/render.js` is a per-pixel
   raycaster (texture-mapped walls, floor casting, sprite billboards against a per-column z-buffer);
-  `themes.js` is the biome table, `sprites.js` the prop and monster placement, and the walk/camera
+  `themes.js` is the biome table, `sprites.js` the wall decor and monster placement, and the walk/camera
   state stays in `page.js`. The renderer is a pure function of its arguments — keep it that way.
 - **The maze art is CC0 and credits live next to it.** `pages/maze/assets/` holds the wall, floor,
   sprite and prop tiles from the Dungeon Crawl 32x32 set; `pages/maze/assets/CREDITS.md` is the
