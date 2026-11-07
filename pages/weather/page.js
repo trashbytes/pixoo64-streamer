@@ -2,7 +2,7 @@ import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
 import { resolution, drawBox, drawAsset, drawText, renderText, pager } from '#core/canvas.js';
 import { RAIN_THRESHOLD, readNowcast, timingLabel } from './rain.js';
 import { readHourly, range } from './temp.js';
-import { formatHour, formatTime } from './time.js';
+import { formatHour } from './time.js';
 
 // How long before the right column swaps between humidity and forecast (ms).
 const DISPLAY_SWAP_MS = 10 * 1000;
@@ -21,6 +21,7 @@ const RAIN_PLOT_BOTTOM = 56;
 const RAIN_PLOT_HEIGHT = 14;
 const RAIN_BASELINE_Y = 57;
 const RAIN_LEGEND_BASELINE = 63;
+const INDICATOR_MS = 2000;
 
 // The temperature curve keeps the two rows below the plot for its legend, so it
 // plots a pixel higher than the bars and draws no baseline of its own — the
@@ -160,7 +161,7 @@ function drawRainView(entity, timezone, condition) {
   const points = nowcast.points;
   const marks = [points[0], points[Math.floor((points.length - 1) / 2)], points[points.length - 1]];
   drawTimeLabels(
-    marks.map((point) => formatTime(point.time, timezone)),
+    marks.map((point) => formatHour(point.time, timezone)),
     RAIN_LEGEND_BASELINE,
   );
 }
@@ -304,36 +305,49 @@ export default definePage(import.meta.url, {
     const day = date.toLocaleDateString('de-DE', { day: 'numeric' });
     const weekday = date.toLocaleDateString('de-DE', { weekday: 'short' });
 
-    // Strip view state: rotation advances on a wall-clock timer, `select` on
-    // demand. A timestamp rather than a frame counter, because `frame` restarts
-    // at 0 with the process while the stored value does not.
-    const rotation = on(settings.strip_rotation, true);
+    // Strip view state. The page follows the action vocabulary: `left`/`right`
+    // step the view, `select` plays or pauses the rotation. The rotation runs on
+    // a wall-clock timer, because `frame` restarts at 0 with the process.
     const stripSeconds = Math.max(1, seconds(settings.strip_seconds, 12));
-    // The stored view survives a restart, so `strip_view` only seeds the first
-    // run.
+    // `strip_view` seeds the first run, `strip_rotation` the initial play state;
+    // both are then owned by the store, like the gifs page's autoplay.
     let stripView =
       store.get('stripView', undefined) ??
       Math.max(0, VIEWS.indexOf(settings.strip_view ?? 'days'));
     stripView = pager(stripView, VIEWS.length);
+    let playing = store.get('stripPlaying', undefined) ?? on(settings.strip_rotation, true);
     const now = Date.now();
     let stripAt = Number(store.get('stripAt', 0)) || 0;
+    let moved = false;
+
+    if (action === 'select') {
+      playing = !playing;
+      stripAt = now;
+      moved = true;
+      await store.set('stripPlaying', playing);
+    }
+    if (action === 'left' || action === 'right') {
+      stripView = pager(stripView + (action === 'right' ? 1 : -1), VIEWS.length);
+      stripAt = now;
+      moved = true;
+      await store.set('stripView', stripView);
+    }
+    if (action === 'select' || action === 'left' || action === 'right') {
+      await store.set('stripIndicator', now);
+    }
     if (stripAt === 0) {
       // First run after the feature was added: start the countdown without
       // flipping away from the configured view right away.
       stripAt = now;
-      await store.set('stripAt', stripAt);
-    } else if (rotation && now - stripAt >= stripSeconds * 1000) {
+      moved = true;
+    } else if (playing && now - stripAt >= stripSeconds * 1000) {
       stripView = pager(stripView + 1, VIEWS.length);
       stripAt = now;
+      moved = true;
       await store.set('stripView', stripView);
-      await store.set('stripAt', stripAt);
     }
-    if (action === 'select') {
-      stripView = pager(stripView + 1, VIEWS.length);
-      stripAt = now;
-      await store.set('stripView', stripView);
-      await store.set('stripAt', stripAt);
-    }
+    // Nothing here may write the state file per frame.
+    if (moved) await store.set('stripAt', stripAt);
 
     const averageTempInside = Math.round(entities[settings.temp_inside_entity]?.state);
     const tempOutside = Math.round(entities[settings.temp_outside_entity]?.state);
@@ -493,6 +507,12 @@ export default definePage(import.meta.url, {
       );
     } else {
       drawTempView(entities[settings.temp_forecast_entity], settings.timezone);
+    }
+
+    // Feedback for `select`, the same transient corner icon the gifs page shows.
+    if (Date.now() - (Number(store.get('stripIndicator', 0)) || 0) < INDICATOR_MS) {
+      const icon = assets[playing ? 'play.png' : 'pause.png'];
+      if (icon) drawAsset(icon, resolution.x - 2 - icon.width, 63 - icon.height + 1);
     }
   },
 });

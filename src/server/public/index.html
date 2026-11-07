@@ -199,9 +199,9 @@
       </div>
       <span class="divider"></span>
       <div class="group knob" aria-label="Knob">
-        <button data-action="left" title="Knob: rotate left">&#8630;</button>
-        <button data-action="select" title="Knob: press">&#9679;</button>
-        <button data-action="right" title="Knob: rotate right">&#8631;</button>
+        <button data-action="left" title="Previous (knob left)">&#8630;</button>
+        <button data-action="select" title="Play/Pause (knob press)">&#9199;</button>
+        <button data-action="right" title="Next (knob right)">&#8631;</button>
       </div>
       <span class="status" id="status"><span class="dot"></span><span id="status-text">…</span></span>
     </div>
@@ -243,7 +243,8 @@
 
       // The same actions a physical knob and the API produce: `next_page` and
       // `prev_page` are global, `left`/`select`/`right` are handed to the
-      // active page for one frame.
+      // active page for one frame — `left`/`right` step the page's item,
+      // `select` plays or pauses it.
       async function send(action) {
         try {
           await fetch('/api/action', {

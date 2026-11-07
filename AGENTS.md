@@ -65,6 +65,20 @@ relative `page` shift, or a page action such as `select`).
 - Event types are subscribed on demand from the trigger list; a subscription that cannot be
   established must be logged, never silent.
 
+### Action vocabulary
+
+The page-level action names mean the same thing on every page; a page that has nothing to
+step or pause ignores them. New pages follow this table instead of inventing actions.
+
+| action | meaning |
+| --- | --- |
+| `next_page` / `prev_page` | Global: move the page index. Handled before the page runs, so a page never sees them. |
+| `right` / `left` | The page's own item, one step forward/back: gifs steps the background, clock the watchface, weather the bottom strip view. A manual step restarts that page's timer. |
+| `select` | Play/pause the page's automatic advance: gifs toggles the background autoplay, weather the strip rotation. The state lives in the page `store`, the config value is only the initial state, and the page shows `play.png`/`pause.png` in the bottom-right corner for two seconds. |
+
+Anything else is a page-specific extra. The browser preview mirrors the vocabulary: `◀ ▶`
+send `prev_page`/`next_page`, `⟲ ⏯ ⟳` send `left`/`select`/`right`.
+
 ## Pages
 
 A page is a directory under `pages/` (`page.js` + `config.yaml` + optional `assets/`).
