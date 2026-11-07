@@ -1,0 +1,311 @@
+// Sprite placement and monster behaviour for the maze page: props that dress
+// the dungeon and monsters that walk it. Pure functions over the maze, the
+// theme and a seeded random — no page state, no rendering, so the same code
+// can be probed outside the app.
+//
+// A sprite is `{ x, y, texture, size, height, lift }` in cell units: a cell
+// centre is `n + 0.5`, `size` is the width, `height` the height and `lift` the
+// bottom above the floor (`0` = standing on it, negative = sunk into it).
+//
+// A monster additionally carries `dir` (compass index N, E, S, W), `phase`
+// (its own seed for the wander random) and `target` (the cell centre it walks
+// to, or null while it decides at a centre). Monsters move on the cell
+// centrelines like the camera does, so they never clip a wall corner.
+
+import { isOpen } from './maze.js';
+
+export const NORTH = 0;
+export const EAST = 1;
+export const SOUTH = 2;
+export const WEST = 3;
+
+const DIR_X = [0, 1, 0, -1];
+const DIR_Y = [-1, 0, 1, 0];
+const OPPOSITE = [SOUTH, WEST, NORTH, EAST];
+
+// Speeds in cells per second, the chase trigger and its stop distance.
+const WALK_SPEED = 0.55;
+const CHASE_SPEED = 1.1;
+const SIGHT = 4;
+const STOP = 1.4;
+// Share of the wander decisions that keep going straight instead of turning.
+const STRAIGHT_CHANCE = 0.6;
+// A monster spawns at least this many cells (Manhattan) from the start.
+const MIN_SPAWN = 3;
+// The maze's start cell: page.js resets the camera onto its centre.
+const START = { x: 1, y: 1 };
+
+// A stalled frame must not teleport a monster through a wall: a longer dt is
+// walked in steps of at most this many seconds.
+const STEP_SECONDS = 0.1;
+
+export const PROP_SIZE = { width: 0.7, height: 0.58, lift: 0 };
+export const MONSTER_SIZE = { width: 0.46, height: 0.48, lift: -0.05 };
+export function makeProp(texture, cellX, cellY, lift = PROP_SIZE.lift) {
+  return {
+    x: cellX + 0.5,
+    y: cellY + 0.5,
+    texture,
+    size: PROP_SIZE.width,
+    height: PROP_SIZE.height,
+    lift,
+  };
+}
+
+export function makeMonster(texture, cellX, cellY, dir) {
+  return {
+    x: cellX + 0.5,
+    y: cellY + 0.5,
+    dir,
+    texture,
+    size: MONSTER_SIZE.width,
+    height: MONSTER_SIZE.height,
+    lift: MONSTER_SIZE.lift,
+    phase: 0,
+    target: null,
+  };
+}
+
+function openDirs(maze, x, y) {
+  const dirs = [];
+  for (let dir = 0; dir < 4; dir++) {
+    if (isOpen(maze, x, y, dir)) dirs.push(dir);
+  }
+  return dirs;
+}
+
+// Prop assets of one theme, deduplicated and in theme order.
+export function propTextures(theme) {
+  const keys = [...(theme.props ?? []), theme.startProp].filter(Boolean);
+  return [...new Set(keys)];
+}
+
+export function monsterTextures(theme) {
+  return [...new Set((theme.monsters ?? []).filter(Boolean))];
+}
+
+// Whether two cells see each other down a corridor: same row or column with
+// no closed boundary in between.
+function inLineOfSight(maze, fromX, fromY, toX, toY) {
+  if (fromX === toX) {
+    const a = Math.min(fromY, toY);
+    const b = Math.max(fromY, toY);
+    for (let y = a; y < b; y++) {
+      if (!isOpen(maze, fromX, y, SOUTH)) return false;
+    }
+    return true;
+  }
+  if (fromY === toY) {
+    const a = Math.min(fromX, toX);
+    const b = Math.max(fromX, toX);
+    for (let x = a; x < b; x++) {
+      if (!isOpen(maze, x, fromY, EAST)) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+// Props at every dead end, the theme's start prop on the start cell and one
+// `stairs` on a random far cell. Never a prop in a straight corridor, and never
+// in the start cell except the start prop.
+export function placeSprites({ maze, theme, random }) {
+  const pick = typeof random === 'function' ? random : () => 0.5;
+  const props = [];
+  const deadEnds = [];
+
+  for (let y = 1; y <= maze.size - 2; y++) {
+    for (let x = 1; x <= maze.size - 2; x++) {
+      const open = openDirs(maze, x, y);
+      if (open.length === 1) deadEnds.push({ x, y });
+    }
+  }
+
+  const pool = propTextures(theme).filter((key) => key !== theme.startProp);
+  const choices = pool.length > 0 ? pool : [theme.startProp];
+  const taken = new Set([START.y * maze.size + START.x]);
+
+  for (const { x, y } of deadEnds) {
+    if (x === START.x && y === START.y) continue;
+    const texture = choices[Math.floor(pick() * choices.length)];
+    props.push(makeProp(texture, x, y));
+    taken.add(y * maze.size + x);
+  }
+
+  props.push(makeProp(theme.startProp, START.x, START.y));
+
+  // The stairs go somewhere far: at least half the grid away from the start
+  // and not onto a cell that already carries a prop.
+  const minimum = Math.floor(maze.size / 2);
+  const far = [];
+  for (let y = 1; y <= maze.size - 2; y++) {
+    for (let x = 1; x <= maze.size - 2; x++) {
+      if (Math.abs(x - START.x) + Math.abs(y - START.y) < minimum) continue;
+      if (taken.has(y * maze.size + x)) continue;
+      far.push({ x, y });
+    }
+  }
+  if (far.length > 0) {
+    const cell = far[Math.floor(pick() * far.length)];
+    props.push(makeProp('props/stairs.png', cell.x, cell.y));
+  }
+
+  // One monster per theme key, each on its own cell at least MIN_SPAWN away
+  // from the start. A second pass drops the "not on a prop" filter rather than
+  // leaving a cramped maze without its monsters.
+  const monsterKeys = monsterTextures(theme);
+  const spawns = [];
+  for (let pass = 0; pass < 2 && spawns.length < monsterKeys.length; pass++) {
+    const used = new Set(spawns.map((spawn) => spawn.y * maze.size + spawn.x));
+    const free = [];
+    for (let y = 1; y <= maze.size - 2; y++) {
+      for (let x = 1; x <= maze.size - 2; x++) {
+        if (Math.abs(x - START.x) + Math.abs(y - START.y) < MIN_SPAWN) continue;
+        if (used.has(y * maze.size + x)) continue;
+        if (pass === 0 && taken.has(y * maze.size + x)) continue;
+        free.push({ x, y });
+      }
+    }
+    while (free.length > 0 && spawns.length < monsterKeys.length) {
+      spawns.push(free.splice(Math.floor(pick() * free.length), 1)[0]);
+    }
+  }
+
+  const monsters = spawns.map((cell, index) => {
+    const monster = makeMonster(monsterKeys[index], cell.x, cell.y, Math.floor(pick() * 4));
+    monster.phase = Math.floor(pick() * 0xffffffff) >>> 0;
+    return monster;
+  });
+
+  return { props, monsters };
+}
+
+function mixed(seed) {
+  // Integer hash to a float in 0..1: a monster's wander depends only on its
+  // phase and its own decision counter, never on Math.random.
+  let value = (seed | 0) ^ 0x9e3779b9;
+  value = Math.imul(value ^ (value >>> 16), 0x85ebca6b) >>> 0;
+  value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35) >>> 0;
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
+}
+
+// The exit at a cell centre: straight on with STRAIGHT_CHANCE, otherwise any
+// other open side, reversed only in a dead end. `avoid` is the camera's cell
+// when it is close enough to count.
+function chooseExit(maze, x, y, dir, random, avoid) {
+  const open = openDirs(maze, x, y);
+  if (open.length === 0) return -1;
+  const back = OPPOSITE[dir];
+  const options = open.filter((candidate) => {
+    if (candidate === back && open.length > 1) return false;
+    if (avoid && x + DIR_X[candidate] === avoid.x && y + DIR_Y[candidate] === avoid.y) return false;
+    return true;
+  });
+  if (options.length === 0) return -1;
+  if (options.includes(dir) && random() < STRAIGHT_CHANCE) return dir;
+  return options[Math.floor(random() * options.length)];
+}
+
+// The compass step that shortens the distance to the camera when both cells
+// share a corridor; -1 when there is no line of sight.
+function chaseDir(maze, cellX, cellY, camera) {
+  const cameraX = Math.floor(camera.x);
+  const cameraY = Math.floor(camera.y);
+  if (cellX === cameraX && cellY === cameraY) return -1;
+  if (!inLineOfSight(maze, cellX, cellY, cameraX, cameraY)) return -1;
+  if (cellY === cameraY) return cameraX > cellX ? EAST : WEST;
+  return cameraY > cellY ? SOUTH : NORTH;
+}
+
+// Whether one step of `length` cells would end at or inside `point`, leaving
+// the sprite short of it rather than overshooting through a wall.
+function reaches(mx, my, tx, ty, length) {
+  return Math.hypot(tx - mx, ty - my) <= length;
+}
+
+// Walks one monster along the cell centrelines for at most `seconds`: a step
+// ends either at the next cell centre (where the next exit is chosen) or short
+// of it, and is clamped before the camera's centre so a monster never walks
+// into the person.
+function advance(maze, monster, camera, seconds, random) {
+  const cameraCell = { x: Math.floor(camera.x), y: Math.floor(camera.y) };
+  let remaining = seconds;
+  // At most one centre per 0.45 cells, so this bound is never reached.
+  let guard = Math.ceil(remaining / 0.45) + 8;
+
+  while (remaining > 1e-9 && guard-- > 0) {
+    if (!monster.target) {
+      // At a centre: chase if the camera is in sight, else wander.
+      const cellX = Math.round(monster.x - 0.5);
+      const cellY = Math.round(monster.y - 0.5);
+      const chase = chaseDir(maze, cellX, cellY, camera);
+      let dir = chase >= 0 ? chase : chooseExit(maze, cellX, cellY, monster.dir, random, cameraCell);
+      if (dir < 0) return;
+      monster.dir = dir;
+      monster.target = { x: cellX + 0.5 + DIR_X[dir], y: cellY + 0.5 + DIR_Y[dir] };
+    }
+
+    const speed = chaseDir(maze, Math.floor(monster.x), Math.floor(monster.y), camera) >= 0
+      ? CHASE_SPEED
+      : WALK_SPEED;
+    const step = speed * remaining;
+    const target = monster.target;
+    const distance = Math.hypot(target.x - monster.x, target.y - monster.y);
+
+    // Stop STOP cells short of the camera and never enter its cell.
+    const cameraPoint = {
+      x: Math.floor(camera.x) + 0.5,
+      y: Math.floor(camera.y) + 0.5,
+    };
+    const toCamera = Math.hypot(cameraPoint.x - monster.x, cameraPoint.y - monster.y);
+    if (Math.hypot(monster.x - camera.x, monster.y - camera.y) <= STOP) return;
+    if (reaches(monster.x, monster.y, cameraPoint.x, cameraPoint.y, step)) {
+      const gap = toCamera - STOP;
+      if (gap <= 1e-6 || toCamera <= 1e-6) return;
+      moveToward(monster, cameraPoint, Math.min(step, gap));
+      return;
+    }
+
+    if (distance <= step) {
+      // Land exactly on the centre: float drift must never leave the centreline.
+      monster.x = target.x;
+      monster.y = target.y;
+      monster.target = null;
+      remaining -= distance / speed;
+      continue;
+    }
+    moveToward(monster, target, step);
+    remaining = 0;
+  }
+}
+
+function moveToward(monster, point, length) {
+  const dx = point.x - monster.x;
+  const dy = point.y - monster.y;
+  const distance = Math.hypot(dx, dy);
+  if (distance <= 1e-9 || length <= 0) return;
+  const ratio = Math.min(1, length / distance);
+  monster.x += dx * ratio;
+  monster.y += dy * ratio;
+}
+
+// Moves every monster for one frame: WALK_SPEED while wandering, CHASE_SPEED
+// when the camera is within SIGHT cells in the same corridor, stopping STOP
+// cells short of it. A long dt is walked in short pieces so a stalled frame
+// cannot teleport a monster through a wall. Deterministic for a seeded random.
+export function stepMonsters({ maze, monsters, camera, dt, random }) {
+  const seconds = Number.isFinite(dt) && dt > 0 ? dt : 0;
+  if (seconds === 0 || !Array.isArray(monsters)) return monsters;
+  const count = Math.min(64, Math.ceil(seconds / STEP_SECONDS));
+  const slice = seconds / count;
+  const seed = typeof random === 'function' ? random : () => 0.5;
+
+  for (const monster of monsters) {
+    for (let i = 0; i < count; i++) {
+      monster.phase = (monster.phase + 1) >>> 0;
+      const roll = () => mixed(monster.phase ^ seed());
+      advance(maze, monster, camera, slice, roll);
+    }
+  }
+  return monsters;
+}

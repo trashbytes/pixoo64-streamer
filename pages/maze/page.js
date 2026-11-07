@@ -9,6 +9,7 @@ import { definePage } from '#pages/page-kit.js';
 import { resolution, context } from '#core/canvas.js';
 import { generateMaze, mulberry32, isWalkable, isOpen } from './maze.js';
 import { THEMES, pickTheme } from './themes.js';
+import { placeSprites, stepMonsters, propTextures, monsterTextures } from './sprites.js';
 import { renderFrame } from './render.js';
 
 // Turn duration in seconds (dt is in seconds).
@@ -54,12 +55,18 @@ const state = {
   heading: DIR_ANGLE[EAST],
   turn: null,
   theme: THEMES[0],
+  props: [],
+  monsters: [],
+  // Seeded from the maze seed, so the same maze always dresses the same way.
+  random: mulberry32(1),
 };
 
 // Asset key -> { width, height, data } pixel buffers, converted once in setup.
 const textures = {};
 // The frame buffer and its ImageData, allocated once and reused every frame.
 let imageData = null;
+// The sprite list handed to the renderer each frame, rebuilt in place.
+let spriteList = [];
 // One warning per missing texture, not one per frame.
 const missingReported = new Set();
 
@@ -77,7 +84,22 @@ function regenerate(seed, themeName, log) {
   // always yields the same biome; a theme name in the settings forces it.
   state.theme = pickTheme(themeName, mulberry32(state.maze.seed));
   resetCamera();
+  // Placement is part of the maze, not of the frame: props and monsters are
+  // seeded from the maze seed and only re-drawn when a new maze is generated.
+  state.random = mulberry32((state.maze.seed ^ 0x5bd1e995) >>> 0);
+  const placed = placeSprites({ maze: state.maze, theme: state.theme, random: state.random });
+  state.props = placed.props;
+  state.monsters = placed.monsters;
   if (log) log.info(`maze ${state.maze.seed} ${state.theme.name}`);
+  if (log) {
+    const props = state.props.map((prop) => assetName(prop.texture)).join(', ');
+    const monsters = state.monsters.map((monster) => assetName(monster.texture)).join(', ');
+    log.info(`sprites ${state.theme.name}: ${state.props.length} props [${props}], monsters [${monsters}]`);
+  }
+}
+
+function assetName(key) {
+  return String(key ?? '').split('/').pop().replace('.png', '');
 }
 
 function cellOf(value) {
@@ -213,6 +235,14 @@ function drawScene() {
   const dirY = Math.sin(state.heading);
   const plane = Math.tan(FOV / 2);
 
+  // Props first, monsters after: props never move, so the list is refilled in
+  // place and the monsters' live positions are appended every frame.
+  spriteList.length = state.props.length + state.monsters.length;
+  for (let i = 0; i < state.props.length; i++) spriteList[i] = state.props[i];
+  for (let i = 0; i < state.monsters.length; i++) {
+    spriteList[state.props.length + i] = state.monsters[i];
+  }
+
   renderFrame({
     pixels: imageData.data,
     width,
@@ -233,6 +263,7 @@ function drawScene() {
     },
     theme: state.theme,
     textures,
+    sprites: spriteList,
   });
   context.putImageData(imageData, 0, 0);
 }
@@ -273,16 +304,19 @@ function boostContrast(data, strength = 1.25) {
   }
 }
 
-// Every texture a theme can reference, converted once into an RGBA pixel
-// buffer: a 32x32 Image drawn 1:1 into an offscreen canvas and read back. A
-// missing asset is logged once and simply left out of the map, so the renderer
-// falls back to its flat colour instead of throwing.
+// Every texture and sprite a theme can reference, converted once into an RGBA
+// pixel buffer: a 32x32 Image drawn 1:1 into an offscreen canvas and read back.
+// A missing asset is logged once and simply left out of the map, so the
+// renderer falls back to its flat colour (or skips the sprite) instead of
+// throwing.
 function convertTextures(assets, log) {
   const keys = new Set();
   for (const theme of THEMES) {
     for (const key of [theme.wall, theme.floor, theme.ceiling]) {
       if (key) keys.add(key);
     }
+    for (const key of propTextures(theme)) keys.add(key);
+    for (const key of monsterTextures(theme)) keys.add(key);
   }
 
   for (const key of keys) {
@@ -302,10 +336,19 @@ function convertTextures(assets, log) {
     const { data } = offscreen.getImageData(0, 0, image.width, image.height);
     // The tiles are drawn for a 320x200 screen; at 64x64 a flat stone tile turns
     // into a grey field. Stretch the contrast around each texture's own mean so
-    // the mortar lines and speckles survive the downscale.
-    boostContrast(data);
+    // the mortar lines and speckles survive the downscale. A sprite's mean is
+    // taken over its holes, so stretching it would crush the outline: only the
+    // opaque tiles are stretched.
+    if (isOpaque(data)) boostContrast(data);
     textures[key] = { width: image.width, height: image.height, data };
   }
+}
+
+function isOpaque(data) {
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 255) return false;
+  }
+  return true;
 }
 
 export default definePage(import.meta.url, {
@@ -359,8 +402,17 @@ export default definePage(import.meta.url, {
 
     // dt in seconds: speed is cells per second, so the step is framerate-aware.
     const fps = number(framerate, 10) || 10;
-    move(1 / fps);
+    const dt = 1 / fps;
+    move(dt);
     if (!cameraIsSane()) regenerate(state.maze?.seed || 1, themeName, log);
+    // Monsters walk after the camera moved, so they react to where it is now.
+    stepMonsters({
+      maze: state.maze,
+      monsters: state.monsters,
+      camera: { x: state.x, y: state.y },
+      dt,
+      random: state.random,
+    });
     drawScene();
   },
 });

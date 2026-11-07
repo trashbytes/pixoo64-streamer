@@ -10,6 +10,11 @@
 //   falloff  distance falloff: light = 1 / (1 + distance * falloff)
 //   fog      hex colour the far distance blends toward
 //
+// Sprite keys (asset paths under the page's assets directory):
+//   props     2..4 keys placed at the dead ends
+//   startProp the one prop the start cell gets
+//   monsters  1..2 keys; one is spawned per monster
+//
 // The colours are all mid-tone: the assets are dark tile art (cobble averages
 // 54/255, grass 32/255), so nothing is scaled down at full light.
 export const THEMES = [
@@ -23,6 +28,9 @@ export const THEMES = [
     falloff: 0.22,
     gain: 2.6,
     fog: '#0c0e12',
+    props: ['props/statue.png', 'props/column.png', 'props/door.png'],
+    startProp: 'props/statue.png',
+    monsters: ['sprites/goblin.png', 'sprites/gnoll.png'],
   },
   {
     name: 'cellar',
@@ -34,6 +42,9 @@ export const THEMES = [
     falloff: 0.18,
     gain: 2.1,
     fog: '#150f09',
+    props: ['props/column.png', 'props/door.png', 'props/statue.png'],
+    startProp: 'props/column.png',
+    monsters: ['sprites/goblin.png', 'sprites/rat.png'],
   },
   {
     name: 'crystal',
@@ -45,6 +56,9 @@ export const THEMES = [
     falloff: 0.16,
     gain: 1.7,
     fog: '#061618',
+    props: ['props/column.png', 'props/statue.png', 'props/fountain.png'],
+    startProp: 'props/fountain.png',
+    monsters: ['sprites/jelly.png', 'sprites/bat.png'],
   },
   {
     name: 'volcanic',
@@ -56,6 +70,9 @@ export const THEMES = [
     falloff: 0.2,
     gain: 2.3,
     fog: '#1a0805',
+    props: ['props/statue.png', 'props/column.png', 'props/door_open.png'],
+    startProp: 'props/statue.png',
+    monsters: ['sprites/jelly.png', 'sprites/orc.png'],
   },
   {
     name: 'desert',
@@ -67,6 +84,9 @@ export const THEMES = [
     falloff: 0.12,
     gain: 1.35,
     fog: '#3a3220',
+    props: ['props/column.png', 'props/statue.png', 'props/door.png'],
+    startProp: 'props/column.png',
+    monsters: ['sprites/gnoll.png', 'sprites/rat.png'],
   },
   {
     name: 'ice',
@@ -78,6 +98,9 @@ export const THEMES = [
     falloff: 0.12,
     gain: 1.15,
     fog: '#16202a',
+    props: ['props/column.png', 'props/fountain.png', 'props/statue.png'],
+    startProp: 'props/fountain.png',
+    monsters: ['sprites/jelly.png', 'sprites/bat.png'],
   },
   {
     name: 'cave',
@@ -89,6 +112,9 @@ export const THEMES = [
     falloff: 0.2,
     gain: 2.4,
     fog: '#0a0f09',
+    props: ['props/column.png', 'props/statue.png', 'props/tree.png'],
+    startProp: 'props/column.png',
+    monsters: ['sprites/goblin.png', 'sprites/gnoll.png'],
   },
   {
     name: 'outdoor',
@@ -103,6 +129,9 @@ export const THEMES = [
     falloff: 0.1,
     gain: 1.5,
     fog: '#2a3438',
+    props: ['props/tree.png', 'props/column.png'],
+    startProp: 'props/tree.png',
+    monsters: ['sprites/gnoll.png', 'sprites/bat.png'],
   },
 ];
 

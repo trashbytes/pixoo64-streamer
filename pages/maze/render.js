@@ -24,6 +24,12 @@ const HALF = 0.5;
 const FOG_RANGE = 14;
 // Ceiling for the light factor: a theme may brighten its dark tiles beyond 1.
 const MAX_LIGHT = 3.2;
+// A billboard closer than this to the camera plane is not drawn: its projection
+// is degenerate and it would fill the whole screen with a handful of texels.
+const MIN_SPRITE_DISTANCE = 0.05;
+// A sprite's own plane sits this far back from its centre, so that a sprite
+// touching a cell boundary stays in front of the wall face on it.
+const QUARTER = 0.25;
 
 function parseHex(hex) {
   const value = typeof hex === 'string' && hex[0] === '#' ? Number.parseInt(hex.slice(1), 16) : 0;
@@ -56,7 +62,7 @@ function writePixel(pixels, index, data, texel, light, fog, fogMix) {
   pixels[index + 3] = 255;
 }
 
-export function renderFrame({ pixels, width, height, maze, camera, theme, textures }) {
+export function renderFrame({ pixels, width, height, maze, camera, theme, textures, sprites }) {
   const wall = textures[theme.wall] ?? null;
   const floor = textures[theme.floor] ?? null;
   const ceiling = theme.sky ? null : textures[theme.ceiling] ?? null;
@@ -150,6 +156,11 @@ export function renderFrame({ pixels, width, height, maze, camera, theme, textur
   const texWidth = wall.width;
   const texHeight = wall.height;
   const data = wall.data;
+  // One distance per screen column, written below. A ray that leaves the grid
+  // without a hit stores 0: nothing can stand behind the far border. Sprites
+  // are hidden where a wall is nearer, which is only meaningful while the wall
+  // pass ran at all.
+  const depth = wall ? new Float64Array(width).fill(-1) : null;
 
   // One DDA per column over the zero-thickness cell boundaries: the ray stops
   // at the first boundary whose wall bit is closed, and crosses an open one.
@@ -192,10 +203,15 @@ export function renderFrame({ pixels, width, height, maze, camera, theme, textur
         cellY += stepY;
       }
     }
-    // A column without a hit keeps its floor and ceiling pixels.
+    // A column without a hit keeps its floor and ceiling pixels and stays at
+    // -1: nothing hides behind the open sky.
     if (!hit) continue;
 
     distance = Math.max(1e-4, distance);
+    // The billboard pass compares against the ray distance, which is the view
+    // depth divided by the ray's cosine toward the view axis (the ray is not
+    // normalised, hence the length in the denominator).
+    depth[column] = distance;
     // Same vertical framing as the flat renderer: a wall is `wallHeight` cells
     // tall and centred on the horizon.
     const lineHeight = Math.max(1, Math.round((camera.proj * camera.wallHeight) / distance));
@@ -220,6 +236,105 @@ export function renderFrame({ pixels, width, height, maze, camera, theme, textur
     for (let row = start; row < end; row++, index += width * 4, v += vStep) {
       const texY = Math.min(texHeight - 1, Math.max(0, Math.floor(v)));
       writePixel(pixels, index, data, (texY * texWidth + texX) * 4, light, fog, fogMix);
+    }
+  }
+
+  drawSprites({ pixels, width, height, maze, camera, theme, textures, sprites, depth });
+}
+
+// Texels below this alpha are holes; the rest are opaque, so a billboard pixel
+// is either fully painted or not painted at all.
+const ALPHA_CUT = 128;
+
+// Billboards, painter's order from far to near. Each sprite is projected from
+// the camera, sampled at the projected centre and shaded with the walls' own
+// light and fog terms, so it sits in the scene instead of glowing: an unshaded
+// sprite reads as a sticker on the lens.
+//
+// A billboard is a plane `QUARTER` cells behind the sprite's centre, `size`
+// wide and `height` tall. The per-column z-buffer hides whatever wall stands in
+// front of any of its pixels, so a sprite in the camera's own cell disappears
+// as soon as the camera steps away from it and a wall takes the frame.
+function drawSprites({ pixels, width, height, camera, theme, textures, sprites, depth }) {
+  if (!depth || !Array.isArray(sprites) || sprites.length === 0) return;
+
+  const fog = parseHex(theme.fog);
+  const falloff = theme.falloff;
+  const ambient = theme.ambient;
+  const gain = theme.gain ?? 1;
+  const horizon = clamp(camera.horizon, 0, height);
+  const frameColumn = width / 2;
+  // The view axis and the camera plane are an orthonormal pair, so a world
+  // offset projects onto them directly: `forward` is the distance along the
+  // view axis, `lateral` the offset across it (positive = screen right).
+  const dirX = camera.dirX;
+  const dirY = camera.dirY;
+
+  // Sort a copy: the caller does not guarantee an order, and the nearer sprite
+  // must overwrite the farther one where the two overlap.
+  const order = sprites.slice().sort((a, b) => {
+    const awayA = (a.x - camera.x) ** 2 + (a.y - camera.y) ** 2;
+    const awayB = (b.x - camera.x) ** 2 + (b.y - camera.y) ** 2;
+    return awayB - awayA;
+  });
+
+  for (const sprite of order) {
+    const texture = textures[sprite.texture];
+    if (!texture) continue;
+
+    // The billboard is a plane a quarter cell behind the sprite's centre, so a
+    // sprite touching a cell boundary stays in front of the wall face on it.
+    const relX = sprite.x - camera.x;
+    const relY = sprite.y - camera.y;
+    const forward = relX * dirX + relY * dirY;
+    if (forward <= MIN_SPRITE_DISTANCE) continue;
+    const lateral = relY * dirX - relX * dirY;
+    const plane = forward - QUARTER;
+    if (plane <= MIN_SPRITE_DISTANCE) continue;
+
+    const centre = frameColumn + (lateral / forward) * camera.proj;
+    const halfColumns = (camera.proj * (sprite.size ?? 0)) / (2 * plane);
+    const halfRows = (camera.proj * (sprite.height ?? 0)) / (2 * plane);
+    // A wall foot at this distance sits `proj * wallHeight / 2` rows below the
+    // horizon (the floor plane through the camera's cell centre); the sprite's
+    // foot goes on the same plane, `lift` cells up (sunk: down) of it.
+    const footRow = horizon + camera.proj * (HALF - (sprite.lift ?? 0)) / plane;
+    const centreRow = footRow - halfRows;
+
+    const columnFrom = Math.max(0, Math.floor(centre - halfColumns));
+    const columnTo = Math.min(width, Math.ceil(centre + halfColumns));
+    const rowFrom = Math.max(0, Math.floor(centreRow - halfRows));
+    const rowTo = Math.min(height, Math.ceil(centreRow + halfRows));
+    if (columnTo <= columnFrom || rowTo <= rowFrom) continue;
+
+    const light = clamp((1 / (1 + forward * falloff)) * gain, ambient * gain, MAX_LIGHT);
+    const fogMix = forward / (FOG_RANGE + forward);
+    const texWidth = texture.width;
+    const texHeight = texture.height;
+    const texData = texture.data;
+    const uStep = texWidth / (2 * halfColumns);
+    const vStep = texHeight / (2 * halfRows);
+
+    let index = (rowFrom * width + columnFrom) * 4;
+    for (let row = rowFrom; row < rowTo; row++) {
+      const texY = clamp(Math.floor((row - centreRow + halfRows) * vStep), 0, texHeight - 1);
+      let u = (columnFrom - centre + halfColumns) * uStep;
+      for (let column = columnFrom; column < columnTo; column++, u += uStep, index += 4) {
+        const texX = clamp(Math.floor(u), 0, texWidth - 1);
+        const texel = (texY * texWidth + texX) * 4;
+        if (texData[texel + 3] < ALPHA_CUT) continue;
+        // The z-buffer holds the wall's ray distance; the billboard's plane
+        // `forward` is a view depth, so its ray distance at this column is
+        // `plane / cosine` (the frame's rays fan out from the view axis).
+        if (depth[column] > 0) {
+          const rayX = dirX + camera.planeX * ((2 * (column + HALF)) / width - 1);
+          const rayY = dirY + camera.planeY * ((2 * (column + HALF)) / width - 1);
+          const cosine = (rayX * dirX + rayY * dirY) / Math.hypot(rayX, rayY);
+          if (depth[column] < plane / cosine) continue;
+        }
+        writePixel(pixels, index, texData, texel, light, fog, fogMix);
+      }
+      index += (width - (columnTo - columnFrom)) * 4;
     }
   }
 }

@@ -165,6 +165,14 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   `maze` 4.
 - **`maze` runs at 5 fps and that is its maximum** — a faster page only competes with the
   panel's own frame budget; do not raise it.
+- **`maze` is the one page that writes its own frame.** `pages/maze/render.js` is a per-pixel
+  raycaster (texture-mapped walls, floor casting, sprite billboards against a per-column z-buffer);
+  `themes.js` is the biome table, `sprites.js` the prop and monster placement, and the walk/camera
+  state stays in `page.js`. The renderer is a pure function of its arguments — keep it that way.
+- **The maze art is CC0 and credits live next to it.** `pages/maze/assets/` holds the wall, floor,
+  sprite and prop tiles from the Dungeon Crawl 32x32 set; `pages/maze/assets/CREDITS.md` is the
+  courtesy notice and `walls/hedge.png` is generated in-repo from `floors/grass.png`. Do not add
+  art from a differently licensed source without updating that file.
 
 ## Development and deployment
 
