@@ -175,11 +175,20 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
 - **Rooms are carved, not built.** `generateMaze({ rooms })` opens the inner walls of a 3x3 (or
   4x3) rectangle and leaves its perimeter alone, so a room is entered through the openings the maze
   already carved. Props and a door go inside rooms, not into dead ends.
-- **An encounter freezes the walk.** A monster within `ENGAGE` cells ahead and in line of sight
-  stops `move()` and the turn handling; `runFight()` then lands one hit every `HIT_INTERVAL`, draws
-  the damage numbers through `drawText` (the only canvas-helper drawing on this page) and removes
-  the monster after its death flash. Monsters float with their centre on the horizon (`eyeLevel`) and
-  never step closer than `MIN_GAP`.
+- **An encounter freezes the walk, but only with the view settled.** A monster within `ENGAGE` cells
+  ahead and in line of sight stops `move()` and the turn handling — and only when no turn is in
+  flight (`state.turn === null`), so a mob is never fought mid-rotation. `runFight()` then lands one
+  hit every `HIT_INTERVAL`, draws the damage numbers through `drawText` (the only canvas-helper
+  drawing on this page) and removes the monster after its death flash. Monsters float with their
+  centre on the horizon (`eyeLevel`) and never step closer than `MIN_GAP`.
+- **The walk is stepwise, not a glide.** `speed` (0.6 cells/s) moves the camera from cell centre to
+  cell centre, and `PAUSE_SECONDS` stands still after every step and every turn. Do not turn that
+  back into a continuous walk: at 5 fps a glide reads as a slide.
+- **Props never stand in the walking lane.** `placeSprites()` puts every prop tight against a closed
+  wall of its cell (`PROP_INSET`) and nothing else in the cell — a prop at a cell centre would be
+  walked through. **A door is not a prop:** it is a wall face, registered in `state.doors` for both
+  of its cells (the DDA reports the cell the ray stands in), and the renderer textures that face
+  with the door instead of the biome's stone.
 - **`maze` is the one page that writes its own frame.** `pages/maze/render.js` is a per-pixel
   raycaster (texture-mapped walls, floor casting, sprite billboards against a per-column z-buffer);
   `themes.js` is the biome table, `sprites.js` the prop and monster placement, and the walk/camera

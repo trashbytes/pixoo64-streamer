@@ -99,6 +99,7 @@ export function renderFrame({
   zones,
   textures,
   sprites,
+  doors,
 }) {
   const list = themes ?? (theme ? [theme] : []);
   if (list.length === 0) return;
@@ -216,6 +217,7 @@ export function renderFrame({
     let along = 0;
     let vertical = false;
     let hit = false;
+    let hitDir = WALL_N;
     for (let i = 0; i < limit; i++) {
       vertical = sideX < sideY;
       distance = vertical ? sideX : sideY;
@@ -226,6 +228,7 @@ export function renderFrame({
         : cellY * size + cellX;
       if (cell < 0 || (walls[cell] & dir) !== 0) {
         hit = true;
+        hitDir = dir;
         break;
       }
       if (vertical) {
@@ -253,9 +256,15 @@ export function renderFrame({
     if (end <= start) continue;
 
     // The wall belongs to the cell whose boundary it is, so a corridor can run
-    // from one biome into the next.
+    // from one biome into the next. A door is a wall face, not an object: the
+    // face textures as the door instead of the biome's stone.
     const entry = themeAt(cellX, cellY);
-    const wall = entry.wall;
+    // `hitDir` is a wall bit (1/2/4/8); the door map is keyed by compass index.
+    const dirIndex =
+      hitDir === WALL_N ? 0 : hitDir === WALL_E ? 1 : hitDir === WALL_S ? 2 : 3;
+    const face = (cellY * size + cellX) * 4 + dirIndex;
+    const doorTexture = doors?.get(face);
+    const wall = (doorTexture ? textures[doorTexture] : null) ?? entry.wall;
     if (!wall) continue;
     const texWidth = wall.width;
     const texHeight = wall.height;

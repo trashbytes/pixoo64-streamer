@@ -21,6 +21,9 @@ import { renderFrame } from './render.js';
 
 // Turn duration in seconds (dt is in seconds).
 const TURN_SECONDS = 0.4;
+// After every step and every turn the walker stands still for a moment: the
+// movement is a sequence, not one continuous glide.
+const PAUSE_SECONDS = 0.3;
 // A stalled loop must not teleport the camera through a wall.
 const MAX_STEP = 0.5;
 const FOV = (66 * Math.PI) / 180;
@@ -70,6 +73,10 @@ const state = {
   mobHp: 3,
   // Encounter state: the hit timer and the damage numbers still on screen.
   fight: { timer: 0, numbers: [] },
+  doors: new Map(),
+  // The walk is a sequence of steps and turns with a breath in between, not one
+  // continuous glide: `pause` counts down the rest after a step or a turn.
+  pause: 0,
   props: [],
   monsters: [],
   // Seeded from the maze seed, so the same maze always dresses the same way.
@@ -118,6 +125,21 @@ function regenerate(seed, themeName, log) {
   });
   state.props = placed.props;
   state.monsters = placed.monsters;
+  // Doors are wall faces: key them by cell and compass index for the renderer.
+  // A face belongs to both of its cells (the DDA reports the one the ray is
+  // standing in), so the door is registered from both sides.
+  state.doors = new Map();
+  const DIR_X = [0, 1, 0, -1];
+  const DIR_Y = [-1, 0, 1, 0];
+  for (const door of placed.doors ?? []) {
+    const index = (door.y * state.maze.size + door.x) * 4 + door.dir;
+    state.doors.set(index, door.texture);
+    const nx = door.x + DIR_X[door.dir];
+    const ny = door.y + DIR_Y[door.dir];
+    if (nx >= 0 && ny >= 0 && nx < state.maze.size && ny < state.maze.size) {
+      state.doors.set((ny * state.maze.size + nx) * 4 + ((door.dir + 2) % 4), door.texture);
+    }
+  }
   for (const monster of state.monsters) monster.hp = state.mobHp;
   state.fight = { timer: 0, numbers: [] };
   if (log) {
@@ -215,8 +237,12 @@ function advanceTurn(dt) {
 // One motion tick: turn in place first, then walk to the next cell centre and
 // choose the exit there.
 function move(dt) {
+  if (state.pause > 0) {
+    state.pause = Math.max(0, state.pause - dt);
+    return;
+  }
   if (state.turn) {
-    advanceTurn(dt);
+    if (advanceTurn(dt)) state.pause = PAUSE_SECONDS;
     return;
   }
 
@@ -251,7 +277,10 @@ function move(dt) {
   // a flat grey screen on the panel.
   if (next !== forward) {
     startTurn(next);
-    advanceTurn(Math.max(0, dt - distance / state.speed));
+    if (advanceTurn(Math.max(0, dt - distance / state.speed))) state.pause = PAUSE_SECONDS;
+  } else {
+    // Straight on: a short breath at the cell centre before the next step.
+    state.pause = PAUSE_SECONDS;
   }
 }
 
@@ -294,6 +323,7 @@ function drawScene() {
     },
     themes: state.themes,
     zones: state.zones,
+    doors: state.doors,
     textures,
     sprites: spriteList,
   });
@@ -452,7 +482,7 @@ export default definePage(import.meta.url, {
   defaults: {
     // 13x13 leaves room for three 3x3 rooms with a one-cell gap each.
     size: 13,
-    speed: 0.8,
+    speed: 0.6,
     maxZones: 3,
     rooms: 3,
     mobHp: 3,
@@ -463,7 +493,7 @@ export default definePage(import.meta.url, {
 
   setup({ settings, assets, store, log }) {
     state.size = number(settings.size, 13);
-    state.speed = number(settings.speed, 0.8);
+    state.speed = number(settings.speed, 0.6);
     state.rooms = number(settings.rooms, 3);
     state.horizon = number(settings.horizon, 32);
     // The context allocates the ImageData; its `.data` is what the renderer fills.
@@ -480,7 +510,7 @@ export default definePage(import.meta.url, {
 
   async render({ settings, store, action, framerate, log }) {
     // Settings are re-read every frame: a capture run edits config.yaml.
-    state.speed = number(settings.speed, 0.8);
+    state.speed = number(settings.speed, 0.6);
     state.horizon = number(settings.horizon, 32);
     state.maxZones = number(settings.maxZones, 3);
     state.rooms = number(settings.rooms, 3);
@@ -502,11 +532,14 @@ export default definePage(import.meta.url, {
 
     // A monster within reach and in the same corridor blocks the walk: no step,
     // no turn, only the fight. Everything below still ages the effects.
-    const engaged = engagedMonster({
-      maze: state.maze,
-      monsters: state.monsters,
-      camera: { x: state.x, y: state.y, heading: state.heading },
-    });
+    // A fight only starts with the view settled: never in the middle of a turn.
+    const engaged = state.turn
+      ? null
+      : engagedMonster({
+          maze: state.maze,
+          monsters: state.monsters,
+          camera: { x: state.x, y: state.y, heading: state.heading },
+        });
 
     if (!engaged) {
       // Manual turn: only where the current cell actually has that exit open.
