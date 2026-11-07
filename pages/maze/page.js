@@ -16,6 +16,10 @@ const FOV = (66 * Math.PI) / 180;
 // Projection-plane distance for a 1-unit-tall wall: the geometrically correct
 // scale, so the corridor reads as a corridor instead of a narrow shaft.
 const PROJ = 32 / Math.tan(FOV / 2);
+// Effective wall height in cell units. A corridor is one cell wide, so a wall of
+// a full cell would hide floor and ceiling behind it; a little under 0.7 makes
+// the corridor read as a roomy dungeon passage instead of a slit.
+const WALL_HEIGHT = 0.68;
 // Stone courses as a fraction of the wall height.
 const MORTAR_COURSES = [0.3, 0.72];
 
@@ -253,7 +257,7 @@ function drawScene() {
 
     const step = shadeIndex(hit.distance);
     const ns = !hit.vertical;
-    const lineHeight = Math.max(1, Math.round(PROJ / hit.distance));
+    const lineHeight = Math.max(1, Math.round((PROJ * WALL_HEIGHT) / hit.distance));
     const start = Math.max(0, Math.round(horizon - lineHeight / 2));
     const end = Math.min(height, start + lineHeight);
     if (end <= start) continue;
