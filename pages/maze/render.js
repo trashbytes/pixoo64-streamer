@@ -57,15 +57,44 @@ function texelIndex(texture, u, v) {
 // One pixel: texel * light, blended toward the fog colour by `fogMix` (0..1).
 // Float maths on 64x64 is cheap and keeps the shading continuous instead of
 // stepping through integer buckets.
-function writePixel(pixels, index, data, texel, light, fog, fogMix, flash = 0) {
+function writePixel(
+  pixels,
+  index,
+  data,
+  texel,
+  light,
+  fog,
+  fogMix,
+  flash = 0,
+  underlay = null,
+  underlayTexel = 0,
+) {
   const keep = 1 - fogMix;
   // A hit flashes the sprite toward white before it is lit and fogged.
   const lift = flash > 0 ? (255 - data[texel]) * flash : 0;
   const liftG = flash > 0 ? (255 - data[texel + 1]) * flash : 0;
   const liftB = flash > 0 ? (255 - data[texel + 2]) * flash : 0;
-  pixels[index] = (data[texel] + lift) * light * keep + fog[0] * fogMix;
-  pixels[index + 1] = (data[texel + 1] + liftG) * light * keep + fog[1] * fogMix;
-  pixels[index + 2] = (data[texel + 2] + liftB) * light * keep + fog[2] * fogMix;
+  let red = (data[texel] + lift) * light * keep + fog[0] * fogMix;
+  let green = (data[texel + 1] + liftG) * light * keep + fog[1] * fogMix;
+  let blue = (data[texel + 2] + liftB) * light * keep + fog[2] * fogMix;
+  // A wall decoration is alpha-composited over the biome's stone: a torch or a
+  // banner covers only its own pixels, and the stone shows through around it.
+  // Without this the transparent texels were written as black and every
+  // decoration left a black rectangle on the wall.
+  if (underlay) {
+    const alpha = data[texel + 3] / 255;
+    if (alpha < 1) {
+      const stone = underlay[underlayTexel];
+      const stoneG = underlay[underlayTexel + 1];
+      const stoneB = underlay[underlayTexel + 2];
+      red = red * alpha + (stone * light * keep + fog[0] * fogMix) * (1 - alpha);
+      green = green * alpha + (stoneG * light * keep + fog[1] * fogMix) * (1 - alpha);
+      blue = blue * alpha + (stoneB * light * keep + fog[2] * fogMix) * (1 - alpha);
+    }
+  }
+  pixels[index] = red;
+  pixels[index + 1] = green;
+  pixels[index + 2] = blue;
   pixels[index + 3] = 255;
 }
 
@@ -131,6 +160,21 @@ export function renderFrame({
     }
     return glow;
   };
+  // The walker's own torch: a warm light a little in front of the camera, so the
+  // floor and the near walls are lit by the hand that carries it while the far
+  // end of the corridor stays dark.
+  const HAND_LIGHT_RADIUS = 2.8;
+  const HAND_LIGHT_STRENGTH = 0.7;
+  const handX = camera.x + camera.dirX * 0.3;
+  const handY = camera.y + camera.dirY * 0.3;
+  const handGlowAt = (worldX, worldY) => {
+    const dx = worldX - handX;
+    const dy = worldY - handY;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    if (distance > HAND_LIGHT_RADIUS) return 0;
+    return HAND_LIGHT_STRENGTH * (1 - distance / HAND_LIGHT_RADIUS);
+  };
+
   // The zone the camera stands in: everything outside it is veiled, so a biome
   // change reads as a portal instead of a patchwork.
   const cameraZone = zones ? zonesAt(Math.floor(camera.x), Math.floor(camera.y)) : 0;
@@ -205,7 +249,7 @@ export function renderFrame({
         worldY += stepY;
         continue;
       }
-      const glow = lightList ? glowAt(worldX, worldY) : 0;
+      const glow = (lightList ? glowAt(worldX, worldY) : 0) + handGlowAt(worldX, worldY);
       writePixel(
         pixels,
         index,
@@ -294,17 +338,21 @@ export function renderFrame({
       hitDir === WALL_N ? 0 : hitDir === WALL_E ? 1 : hitDir === WALL_S ? 2 : 3;
     const face = (cellY * size + cellX) * 4 + dirIndex;
     const doorTexture = doors?.get(face);
-    const wall = (doorTexture ? textures[doorTexture] : null) ?? entry.wall;
+    // An upright object on the wall face (door, banner, torch): its texture was
+    // drawn to cover the face once, so it is neither repeated nor squashed.
+    const decor = doorTexture !== undefined && textures[doorTexture] !== undefined;
+    // A decoration is drawn over the biome's own stone: its texture is the
+    // overlay, so the stone shows through wherever the decoration is transparent.
+    const stoneWall = entry.wall;
+    const wall = (decor ? textures[doorTexture] : null) ?? stoneWall;
     if (!wall) continue;
+    const underlay = decor && stoneWall ? stoneWall.data : null;
     const texWidth = wall.width;
     const texHeight = wall.height;
-    // u from the face's world coordinate along the wall, v from the position
-    // inside the span: one texture repeat per cell and per wall height.
-    const u = along - Math.floor(along);
     // The hit point on the wall face decides how much torch light it gets.
     const hitX = vertical ? camera.x + distance * rayX : along;
     const hitY = vertical ? along : camera.y + distance * rayY;
-    const wallGlow = lightList ? glowAt(hitX, hitY) : 0;
+    const wallGlow = glowAt(hitX, hitY) + handGlowAt(hitX, hitY);
     const light =
       clamp(
         (1 / (1 + distance * entry.falloff)) * entry.gain + wallGlow,
@@ -314,19 +362,40 @@ export function renderFrame({
     // A wall of the neighbouring biome is veiled too, so a portal never shows
     // the other stone at full brightness.
     const fogMix = Math.min(1, distance / (FOG_RANGE + distance) + veilAt(cellX, cellY));
-    // The wall art is pre-squashed to the wall's aspect (see assets/CREDITS.md),
-    // so the texture covers the face exactly once: full height, nothing cropped.
-    const vScale = 1;
+    // u from the face's world coordinate along the wall. A square tile is one
+    // stone block and repeats once per cell across and once per cell down the
+    // face: the face is `wallHeight` cells tall, so it holds exactly
+    // `wallHeight` whole tiles and every stone keeps its square shape. The
+    // squashed 32x13 wall art cannot repeat without turning into flat bars, so
+    // it keeps covering the face once, as it was drawn to. Doors, banners and
+    // torches cover their face exactly once either way.
+    const squareTile = !decor && texHeight === texWidth;
+    const vScale = squareTile ? camera.wallHeight : 1;
     const vStep = (texHeight * vScale) / lineHeight;
     let v = ((start - horizonRow) / lineHeight + HALF) * texHeight * vScale;
-    // u is clamped once per column (two edge cells fall outside 0..1 only by
-    // float error); v is clamped per row.
-    const texX = Math.min(texWidth - 1, Math.max(0, Math.floor(u * texWidth)));
+    // u is clamped once per column (float error only); v is clamped per row.
+    const texX = Math.min(texWidth - 1, Math.max(0, Math.floor((along - Math.floor(along)) * texWidth)));
 
     let index = (start * width + column) * 4;
     for (let row = start; row < end; row++, index += width * 4, v += vStep) {
       const texY = Math.min(texHeight - 1, Math.max(0, Math.floor(v)));
-      writePixel(pixels, index, wall.data, (texY * texWidth + texX) * 4, light, entry.fog, fogMix);
+      const underlayTexel = underlay
+        ? (Math.min(stoneWall.height - 1, texY) * stoneWall.width +
+            Math.min(stoneWall.width - 1, texX)) *
+          4
+        : 0;
+      writePixel(
+        pixels,
+        index,
+        wall.data,
+        (texY * texWidth + texX) * 4,
+        light,
+        entry.fog,
+        fogMix,
+        0,
+        underlay,
+        underlayTexel,
+      );
     }
   }
 

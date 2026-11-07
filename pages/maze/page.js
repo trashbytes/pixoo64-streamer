@@ -31,11 +31,10 @@ const FOV = (66 * Math.PI) / 180;
 // Projection-plane distance for a 1-unit-tall wall: the geometrically correct
 // scale, so the corridor reads as a corridor instead of a narrow shaft.
 const PROJ = 32 / Math.tan(FOV / 2);
-// Effective wall height in cell units. The corridor is one cell wide, so a wall
-// as tall as the cell fills the whole screen when the camera faces it head-on at
-// 0.5 cells (which happens at every junction) — a screensaver must never lose
-// floor and ceiling. 0.42 keeps the passage readable at every distance.
-const WALL_HEIGHT = 0.42;
+// A wall face is one cell tall and one cell wide, so a 32x32 tile covers it
+// exactly once: no stretching, no cropping, and two neighbouring cells show two
+// tiles side by side.
+const WALL_HEIGHT = 1;
 
 const NORTH = 0;
 const EAST = 1;
@@ -565,6 +564,71 @@ function boostContrast(data, strength = 1.25) {
   }
 }
 
+// The wall art is pre-squashed to the wall's aspect (32x13 texels, i.e. one
+// cell wide and 0.42 high). Wrapped once over the face it reads as wide flat
+// bars at 64x64, and the repeat shows. The renderer repeats a texture once per
+// cell across and down the face instead, so the squashed art is first turned
+// back into the square stones it was drawn from (the inverse of the pre-squash
+// in native pixels, which keeps the art untouched and unsmoothed) and then
+// retiled with the rows offset like a stone wall. The detail is sampled from
+// the art itself; only the stone edges and the joints are decided here.
+const STONE_ROWS = 7;
+const STONE_COLUMNS = 4;
+const JOINT = [16, 13, 11];
+
+function squareStone(source) {
+  // The art's real size: the tile is drawn once and then stretched, so its
+  // pixels are `width / aspect` tall.
+  const square = source.width;
+  const artHeight = Math.max(1, Math.round((source.height * source.height) / source.width));
+  const sample = (x, y) => {
+    const tx = clampInt(Math.floor(x), 0, source.width - 1);
+    const ty = clampInt(Math.floor(y), 0, artHeight - 1);
+    return (ty * source.width + tx) * 4;
+  };
+  const out = new Uint8ClampedArray(source.width * source.width * 4);
+  const stoneWidth = square / STONE_COLUMNS;
+  const stoneHeight = square / STONE_ROWS;
+  // Native pixels per squashed row: 13 rows of art stretched over `square`.
+  const stretch = artHeight / source.height;
+  for (let row = 0; row < STONE_ROWS; row++) {
+    const y0 = Math.floor(row * stoneHeight);
+    const y1 = Math.floor((row + 1) * stoneHeight);
+    // Every other course is shifted by half a stone, as in a real wall.
+    const offset = row % 2 === 0 ? 0 : stoneWidth / 2;
+    for (let y = y0; y < y1; y++) {
+      const localY = y - y0;
+      const stoneLast = y1 - y0 - 1;
+      for (let x = 0; x < square; x++) {
+        const shifted = (x + offset) % square;
+        const stone = Math.floor(shifted / stoneWidth);
+        const localX = shifted - stone * stoneWidth;
+        const edgeX = localX === 0 || localX === stoneWidth - 1;
+        const edgeY = localY === 0 || localY === stoneLast;
+        const source_index = sample(x, y * stretch);
+        const at = (y * square + x) * 4;
+        if (edgeX || edgeY) {
+          for (let channel = 0; channel < 3; channel++) out[at + channel] = JOINT[channel];
+          out[at + 3] = 255;
+          continue;
+        }
+        // A trowel of shade under every stone and light on its top edge: the
+        // block form the panel needs to read stone instead of noise.
+        const shade = localY === 2 ? 0.6 : localY === 1 ? 1.25 : 1;
+        for (let channel = 0; channel < 3; channel++) {
+          out[at + channel] = source.data[source_index + channel] * shade;
+        }
+        out[at + 3] = 255;
+      }
+    }
+  }
+  return { width: square, height: square, data: out };
+}
+
+function clampInt(value, low, high) {
+  return value < low ? low : value > high ? high : value;
+}
+
 // Every texture and sprite a theme can reference, converted once into an RGBA
 // pixel buffer: a 32x32 Image drawn 1:1 into an offscreen canvas and read back.
 // A missing asset is logged once and simply left out of the map, so the
@@ -602,6 +666,13 @@ function convertTextures(assets, log) {
     // opaque tiles are stretched.
     if (isOpaque(data)) boostContrast(data);
     textures[key] = { width: image.width, height: image.height, data };
+  }
+  // The biome walls are the squashed tiles: every one of them becomes the
+  // square stone tile the renderer repeats over a face.
+  for (const theme of THEMES) {
+    const wall = textures[theme.wall];
+    if (!wall || wall.height === wall.width) continue;
+    textures[theme.wall] = squareStone(wall);
   }
 }
 
