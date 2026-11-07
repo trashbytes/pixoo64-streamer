@@ -6,7 +6,7 @@
 
 import { createCanvas } from 'canvas';
 import { definePage } from '#pages/page-kit.js';
-import { resolution, context, drawText } from '#core/canvas.js';
+import { resolution, context, drawAsset, drawText } from '#core/canvas.js';
 import { generateMaze, mulberry32, planRoute, isWalkable, isOpen } from './maze.js';
 import { THEMES, buildZones } from './themes.js';
 import {
@@ -16,7 +16,7 @@ import {
   HIT_DAMAGE,
   HIT_INTERVAL,
 } from './sprites.js';
-import { placeSprites, stepMonsters, propTextures, monsterTextures } from './sprites.js';
+import { placeSprites, stepMonsters, pageTextures, monsterTextures } from './sprites.js';
 import { renderFrame } from './render.js';
 
 // Turn duration in seconds. 0.4 s is exactly two frames at 5 fps, so a turn
@@ -86,14 +86,27 @@ const state = {
   // `pending` is the turn that starts when the pause is over.
   pause: 0,
   pending: null,
-  props: [],
   monsters: [],
+  // Wall decor lives in `faces` (a wall face -> texture), plus the torches that
+  // light the maze. Nothing stands on the floor.
+  faces: new Map(),
+  torches: [],
+  // Dust motes drifting around the camera, in world coordinates.
+  dust: [],
+  // The torch and the sword in the first-person view.
+  bob: 0,
+  swing: 0,
+  flameFrame: 0,
+  time: 0,
+  lights: [],
   // Seeded from the maze seed, so the same maze always dresses the same way.
   random: mulberry32(1),
 };
 
 // Asset key -> { width, height, data } pixel buffers, converted once in setup.
 const textures = {};
+// The torch and sword overlays stay real images: the canvas helpers draw them.
+const handAssets = {};
 // The frame buffer and its ImageData, allocated once and reused every frame.
 let imageData = null;
 // The sprite list handed to the renderer each frame, rebuilt in place.
@@ -142,33 +155,41 @@ function regenerate(seed, themeName, log) {
     themeAt: zoneTheme,
     random: state.random,
   });
-  state.props = placed.props;
   state.monsters = placed.monsters;
-  // Doors are wall faces: key them by cell and compass index for the renderer.
-  // A face belongs to both of its cells (the DDA reports the one the ray is
-  // standing in), so the door is registered from both sides.
-  state.doors = new Map();
+  // Doors, banners and torches are wall faces: key them by cell and compass
+  // index for the renderer. A face belongs to both of its cells (the DDA
+  // reports the one the ray is standing in), so it is registered from both
+  // sides.
+  state.faces = new Map();
   const DIR_X = [0, 1, 0, -1];
   const DIR_Y = [-1, 0, 1, 0];
-  for (const door of placed.doors ?? []) {
+  for (const door of placed.faces ?? []) {
     const index = (door.y * state.maze.size + door.x) * 4 + door.dir;
-    state.doors.set(index, door.texture);
+    state.faces.set(index, door.texture);
     const nx = door.x + DIR_X[door.dir];
     const ny = door.y + DIR_Y[door.dir];
     if (nx >= 0 && ny >= 0 && nx < state.maze.size && ny < state.maze.size) {
-      state.doors.set((ny * state.maze.size + nx) * 4 + ((door.dir + 2) % 4), door.texture);
+      state.faces.set((ny * state.maze.size + nx) * 4 + ((door.dir + 2) % 4), door.texture);
     }
   }
   for (const monster of state.monsters) monster.hp = state.mobHp;
+  // A torch lights the corridor from just in front of its wall face, at eye height.
+  state.torches = (placed.torches ?? []).map((torch, index) => ({
+    x: torch.x + 0.5 + DIR_X[torch.dir] * 0.45,
+    y: torch.y + 0.5 + DIR_Y[torch.dir] * 0.45,
+    phase: index * 1.7,
+  }));
+  state.dust = [];
   state.fight = { timer: 0, numbers: [] };
   if (log) {
     const names = state.themes.map((theme) => theme.name).join(' > ');
-    const props = state.props.map((prop) => assetName(prop.texture)).join(', ');
     const monsters = state.monsters.map((monster) => assetName(monster.texture)).join(', ');
     log.info(
       `maze ${state.maze.seed} chapter ${state.chapter} biomes [${names}] route ${state.route.length} cells`,
     );
-    log.info(`sprites: ${state.props.length} props [${props}], monsters [${monsters}]`);
+    log.info(
+      `decor: ${state.faces.size / 2} wall faces, ${state.torches.length} torches; monsters [${monsters}]`,
+    );
   }
 }
 
@@ -352,13 +373,9 @@ function drawScene() {
   const dirY = Math.sin(state.heading);
   const plane = Math.tan(FOV / 2);
 
-  // Props first, monsters after: props never move, so the list is refilled in
-  // place and the monsters' live positions are appended every frame.
-  spriteList.length = state.props.length + state.monsters.length;
-  for (let i = 0; i < state.props.length; i++) spriteList[i] = state.props[i];
-  for (let i = 0; i < state.monsters.length; i++) {
-    spriteList[state.props.length + i] = state.monsters[i];
-  }
+  // Monsters are the only sprites left; everything else is painted on a wall.
+  spriteList.length = state.monsters.length;
+  for (let i = 0; i < state.monsters.length; i++) spriteList[i] = state.monsters[i];
 
   renderFrame({
     pixels: imageData.data,
@@ -380,11 +397,14 @@ function drawScene() {
     },
     themes: state.themes,
     zones: state.zones,
-    doors: state.doors,
+    doors: state.faces,
     textures,
     sprites: spriteList,
+    lights: state.lights,
+    dust: state.dust,
   });
   context.putImageData(imageData, 0, 0);
+  drawHands();
   drawNumbers();
 }
 
@@ -419,8 +439,65 @@ function runFight(engaged, dt, log) {
     fight.timer -= HIT_INTERVAL;
     engaged.hp -= HIT_DAMAGE;
     engaged.flash = FLASH_SECONDS;
+    state.swing = 0.25;
     fight.numbers.push({ x: engaged.x, y: engaged.y, value: HIT_DAMAGE, age: 0 });
     if (engaged.hp <= 0 && log) log.info(`mob ${assetName(engaged.texture)} down`);
+  }
+}
+
+// Everything that only moves the light and the view: the torch flicker, the
+// hand bob while walking, the sword swing after a hit and the dust around the
+// camera.
+function updateAtmosphere(dt, engaged) {
+  state.time += dt;
+  state.flameFrame = Math.floor(state.time * 8) % HAND_FRAMES;
+  if (state.swing > 0) state.swing = Math.max(0, state.swing - dt);
+  const moving = !engaged && !state.turn && state.pause <= 0;
+  state.bob = moving ? state.bob + dt * 9 : state.bob;
+  // Each torch flickers on its own phase, so a corridor never pulses in sync.
+  state.lights = state.torches.map((torch) => ({
+    x: torch.x,
+    y: torch.y,
+    strength: 0.9 + Math.sin(state.time * 7 + torch.phase) * 0.18,
+  }));
+  updateDust(dt);
+}
+
+// The first-person view: a burning torch in one hand and a sword in the other.
+// They are drawn over the finished frame with the shared canvas helpers, with a
+// small bob while walking and a swing on every hit.
+const HAND_FRAMES = 3;
+function drawHands() {
+  const bob = Math.round(Math.sin(state.bob) * 2);
+  const torch = handAssets['hands/torch' + state.flameFrame + '.png'];
+  const sword = handAssets[state.swing > 0 ? 'hands/sword1.png' : 'hands/sword0.png'];
+  const swingDrop = state.swing > 0 ? -4 : 0;
+  if (torch) drawAsset(torch, 1, 40 + bob);
+  if (sword) drawAsset(sword, 40, 40 + bob + swingDrop);
+}
+
+// Dust motes drift around the camera: a mote that falls outside the window is
+// wrapped around again, so a handful of them is enough for a whole chapter.
+const DUST_COUNT = 26;
+function updateDust(dt) {
+  if (state.dust.length === 0) {
+    for (let i = 0; i < DUST_COUNT; i++) {
+      state.dust.push({
+        x: state.x + (Math.random() - 0.5) * 6,
+        y: state.y + (Math.random() - 0.5) * 6,
+        z: 0.15 + Math.random() * 0.6,
+        drift: 0.02 + Math.random() * 0.05,
+      });
+    }
+  }
+  for (const mote of state.dust) {
+    mote.z -= mote.drift * dt;
+    if (mote.z < 0.1) mote.z += 0.65;
+    // Keep the cloud around the camera without teleporting a mote across the view.
+    const dx = mote.x - state.x;
+    const dy = mote.y - state.y;
+    if (Math.abs(dx) > 4) mote.x -= Math.sign(dx) * 8;
+    if (Math.abs(dy) > 4) mote.y -= Math.sign(dy) * 8;
   }
 }
 
@@ -499,7 +576,7 @@ function convertTextures(assets, log) {
     for (const key of [theme.wall, theme.floor, theme.ceiling]) {
       if (key) keys.add(key);
     }
-    for (const key of propTextures(theme)) keys.add(key);
+    for (const key of pageTextures(theme)) keys.add(key);
     for (const key of monsterTextures(theme)) keys.add(key);
   }
 
@@ -558,6 +635,9 @@ export default definePage(import.meta.url, {
     // The context allocates the ImageData; its `.data` is what the renderer fills.
     imageData = context.createImageData(resolution.x, resolution.y);
     convertTextures(assets, log);
+    for (const key of Object.keys(assets)) {
+      if (key.startsWith('hands/')) handAssets[key] = assets[key];
+    }
     // The store keeps the last seed and its biome: a 0 in the config means
     // "random once, then stay deterministic across restarts". A stored seed
     // reproduces its biome, so the stored `theme` only records the last one.
@@ -627,6 +707,7 @@ export default definePage(import.meta.url, {
 
     runFight(engaged, dt, log);
     if (state.needChapter) nextChapter(themeName, log);
+    updateAtmosphere(dt, engaged);
     drawScene();
   },
 });

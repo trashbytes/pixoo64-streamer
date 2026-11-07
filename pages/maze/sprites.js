@@ -1,5 +1,5 @@
-// Sprite placement and monster behaviour for the maze page: props that dress
-// the dungeon and monsters that walk it. Pure functions over the maze, the
+// Sprite placement and monster behaviour for the maze page: wall decorations
+// (doors, banners, torches) and the monsters that walk the dungeon. Pure functions over the maze, the
 // theme and a seeded random — no page state, no rendering, so the same code
 // can be probed outside the app.
 //
@@ -20,8 +20,6 @@ export const SOUTH = 2;
 export const WEST = 3;
 
 const DIR_X = [0, 1, 0, -1];
-// How far a prop is pushed into the wall it stands against, in cells.
-const PROP_INSET = 0.38;
 const DIR_Y = [-1, 0, 1, 0];
 const OPPOSITE = [SOUTH, WEST, NORTH, EAST];
 
@@ -55,23 +53,10 @@ const START = { x: 1, y: 1 };
 // walked in steps of at most this many seconds.
 const STEP_SECONDS = 0.1;
 
-// Narrow enough that a prop pushed PROP_INSET into a wall never reaches the
-// cell centre the camera walks through.
-export const PROP_SIZE = { width: 0.6, height: 0.58, lift: 0 };
 // A monster floats at eye level (its centre on the horizon) instead of standing
 // on the floor, so the fight happens face to face and the sprite is fully in
 // frame before the walker reaches it.
 export const MONSTER_SIZE = { width: 0.7, height: 0.8, lift: 0, eyeLevel: true };
-export function makeProp(texture, cellX, cellY, lift = PROP_SIZE.lift) {
-  return {
-    x: cellX + 0.5,
-    y: cellY + 0.5,
-    texture,
-    size: PROP_SIZE.width,
-    height: PROP_SIZE.height,
-    lift,
-  };
-}
 
 export function makeMonster(texture, cellX, cellY, dir) {
   return {
@@ -92,6 +77,16 @@ export function makeMonster(texture, cellX, cellY, dir) {
   };
 }
 
+// Whether a cell belongs to one of the carved rooms.
+function inRoom(maze, x, y) {
+  for (const room of maze.rooms ?? []) {
+    if (x >= room.x && x < room.x + room.width && y >= room.y && y < room.y + room.height) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function openDirs(maze, x, y) {
   const dirs = [];
   for (let dir = 0; dir < 4; dir++) {
@@ -100,10 +95,13 @@ function openDirs(maze, x, y) {
   return dirs;
 }
 
-// Prop assets of one theme, deduplicated and in theme order.
-export function propTextures(theme) {
-  const keys = [...(theme.props ?? []), theme.startProp].filter(Boolean);
-  return [...new Set(keys)];
+// The wall decorations, shared by every biome: a door, a banner, a wall torch.
+export const DECOR_TEXTURES = ['props/door.png', 'decor/banner.png', 'decor/torch.png'];
+
+// Decor assets plus the two hands of the first-person view.
+export function pageTextures(theme) {
+  const keys = [...DECOR_TEXTURES, ...(theme.props ?? [])];
+  return [...new Set(keys.filter(Boolean))];
 }
 
 export function monsterTextures(theme) {
@@ -140,7 +138,6 @@ export function placeSprites({ maze, theme, themeAt, random }) {
   // A maze can hold several biomes, so the theme of the cell decides what is
   // placed there; without `themeAt` the whole maze uses `theme`.
   const themeOf = typeof themeAt === 'function' ? themeAt : () => theme;
-  const props = [];
   const deadEnds = [];
 
   for (let y = 1; y <= maze.size - 2; y++) {
@@ -151,11 +148,12 @@ export function placeSprites({ maze, theme, themeAt, random }) {
   }
 
   const taken = new Set([START.y * maze.size + START.x]);
-  const doors = [];
+  // Nothing lies on the floor any more: everything decorates a wall face, like
+  // the doors do. `faces` maps a wall face to the texture drawn on it, `torches`
+  // additionally carries a light.
+  const faces = [];
+  const torches = [];
 
-  // A prop never stands in the walking lane: it sits tight against a closed wall
-  // of its cell, pushed into the stone by PROP_INSET, so the camera walks past it
-  // instead of through it. A door is not a prop at all — it is one wall face.
   const closedDirs = (cellX, cellY) => {
     const dirs = [];
     for (let dir = 0; dir < 4; dir++) {
@@ -164,35 +162,11 @@ export function placeSprites({ maze, theme, themeAt, random }) {
     return dirs;
   };
 
-  const placeAgainstWall = (cellX, cellY, texture, dirs) => {
-    if (dirs.length === 0) return false;
-    const dir = dirs[Math.floor(pick() * dirs.length)];
-    const prop = makeProp(texture, cellX, cellY);
-    prop.x = cellX + 0.5 + DIR_X[dir] * PROP_INSET;
-    prop.y = cellY + 0.5 + DIR_Y[dir] * PROP_INSET;
-    props.push(prop);
-    taken.add(cellY * maze.size + cellX);
-    return true;
-  };
+  const faceAt = (x, y, dir) => ({ x, y, dir });
 
-  // Dead ends: one prop against the end wall, never in the middle of the cell.
-  for (const { x, y } of deadEnds) {
-    if (x === START.x && y === START.y) continue;
-    const cellTheme = themeOf(x, y);
-    const pool = propTextures(cellTheme).filter((key) => key !== cellTheme.startProp);
-    const choices = pool.length > 0 ? pool : [cellTheme.startProp];
-    const texture = choices[Math.floor(pick() * choices.length)];
-    placeAgainstWall(x, y, texture, closedDirs(x, y));
-  }
-
-  // Rooms: a door in a wall and one or two props against other walls. The door is
-  // a wall face, so nobody can stand in it and nothing blocks the floor.
+  // Rooms: a door in a wall, a banner on another wall and a torch to light it.
   for (const room of maze.rooms ?? []) {
-    const cellTheme = themeOf(room.x, room.y);
-    const pool = propTextures(cellTheme).filter((key) => key !== cellTheme.startProp);
-    const choices = pool.length > 0 ? pool : [cellTheme.startProp];
-
-    const faces = [];
+    const wallsOfRoom = [];
     for (let y = room.y; y < room.y + room.height; y++) {
       for (let x = room.x; x < room.x + room.width; x++) {
         for (let dir = 0; dir < 4; dir++) {
@@ -200,56 +174,56 @@ export function placeSprites({ maze, theme, themeAt, random }) {
           const ny = y + DIR_Y[dir];
           const outside =
             nx < room.x || ny < room.y || nx >= room.x + room.width || ny >= room.y + room.height;
-          // Only a real wall of the room, not its doorway.
           if (!outside || isOpen(maze, x, y, dir)) continue;
-          faces.push({ x, y, dir });
+          if (!isWalkable(maze, nx, ny)) continue;
+          wallsOfRoom.push(faceAt(x, y, dir));
         }
       }
     }
-    if (faces.length === 0) continue;
+    if (wallsOfRoom.length === 0) continue;
 
-    // A door is only worth a wall face that can be seen: its outside cell has to
-    // be walkable, otherwise the door would look into the border ring.
-    const visible = faces.filter((face) =>
-      isWalkable(maze, face.x + DIR_X[face.dir], face.y + DIR_Y[face.dir]),
-    );
-    const doorPool = visible.length > 0 ? visible : faces;
-    const door = doorPool.splice(Math.floor(pick() * doorPool.length), 1)[0];
-    const doorIndex = faces.indexOf(door);
-    if (doorIndex >= 0) faces.splice(doorIndex, 1);
-    doors.push({ x: door.x, y: door.y, dir: door.dir, texture: 'props/door.png' });
-
-    const extras = 1 + (pick() < 0.5 ? 1 : 0);
-    for (let i = 0; i < extras && faces.length > 0; i++) {
-      const face = faces.splice(Math.floor(pick() * faces.length), 1)[0];
-      const prop = makeProp(choices[Math.floor(pick() * choices.length)], face.x, face.y);
-      prop.x = face.x + 0.5 + DIR_X[face.dir] * PROP_INSET;
-      prop.y = face.y + 0.5 + DIR_Y[face.dir] * PROP_INSET;
-      props.push(prop);
-      taken.add(face.y * maze.size + face.x);
+    const door = wallsOfRoom.splice(Math.floor(pick() * wallsOfRoom.length), 1)[0];
+    faces.push({ ...door, texture: 'props/door.png' });
+    if (wallsOfRoom.length > 0) {
+      const banner = wallsOfRoom.splice(Math.floor(pick() * wallsOfRoom.length), 1)[0];
+      faces.push({ ...banner, texture: 'decor/banner.png' });
+    }
+    if (wallsOfRoom.length > 0) {
+      const spot = wallsOfRoom.splice(Math.floor(pick() * wallsOfRoom.length), 1)[0];
+      faces.push({ ...spot, texture: 'decor/torch.png' });
+      torches.push({ ...spot, light: 1 });
     }
   }
 
-  // The start prop and the stairs also hug a wall.
-  placeAgainstWall(
-    START.x,
-    START.y,
-    themeOf(START.x, START.y).startProp,
-    closedDirs(START.x, START.y),
-  );
-
-  const minimum = Math.floor(maze.size / 2);
-  const far = [];
+  // Corridors: a torch every few cells keeps them from going pitch black, and a
+  // banner now and then. Only closed, walkable-facing walls are used.
+  let corridorStep = 0;
   for (let y = 1; y <= maze.size - 2; y++) {
     for (let x = 1; x <= maze.size - 2; x++) {
-      if (Math.abs(x - START.x) + Math.abs(y - START.y) < minimum) continue;
-      if (taken.has(y * maze.size + x)) continue;
-      far.push({ x, y });
+      const cell = y * maze.size + x;
+      if (taken.has(cell) || inRoom(maze, x, y)) continue;
+      const dirs = closedDirs(x, y).filter((dir) =>
+        isWalkable(maze, x + DIR_X[dir], y + DIR_Y[dir]),
+      );
+      if (dirs.length === 0) continue;
+      corridorStep++;
+      if (corridorStep % 5 !== 1) continue;
+      const dir = dirs[Math.floor(pick() * dirs.length)];
+      const torch = corridorStep % 10 === 1;
+      faces.push({ x, y, dir, texture: torch ? 'decor/torch.png' : 'decor/banner.png' });
+      if (torch) torches.push({ x, y, dir, light: 1 });
+      taken.add(cell);
     }
   }
-  if (far.length > 0) {
-    const cell = far[Math.floor(pick() * far.length)];
-    placeAgainstWall(cell.x, cell.y, 'props/stairs.png', closedDirs(cell.x, cell.y));
+
+  // The start cell gets one torch so the first frame is not a dark box.
+  const startDirs = closedDirs(START.x, START.y).filter((dir) =>
+    isWalkable(maze, START.x + DIR_X[dir], START.y + DIR_Y[dir]),
+  );
+  if (startDirs.length > 0) {
+    const dir = startDirs[0];
+    faces.push({ x: START.x, y: START.y, dir, texture: 'decor/torch.png' });
+    torches.push({ x: START.x, y: START.y, dir, light: 1 });
   }
 
   // One monster per theme key, each on its own cell at least MIN_SPAWN away
@@ -291,7 +265,7 @@ export function placeSprites({ maze, theme, themeAt, random }) {
     return monster;
   });
 
-  return { props, monsters, doors };
+  return { monsters, faces, torches };
 }
 
 function mixed(seed) {

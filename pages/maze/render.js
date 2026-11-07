@@ -103,6 +103,8 @@ export function renderFrame({
   textures,
   sprites,
   doors,
+  lights,
+  dust,
 }) {
   const list = themes ?? (theme ? [theme] : []);
   if (list.length === 0) return;
@@ -113,6 +115,22 @@ export function renderFrame({
       ? zones[cellY * size + cellX]
       : 0;
   const themeAt = (cellX, cellY) => info[Math.min(info.length - 1, zonesAt(cellX, cellY))];
+  // Torch light: a warm, distance-weighted addition to a surface's brightness.
+  // The radius is small, so the inner loops only test a handful of lights.
+  const lightList = Array.isArray(lights) ? lights : null;
+  const LIGHT_RADIUS = 3.2;
+  const glowAt = (worldX, worldY) => {
+    if (!lightList) return 0;
+    let glow = 0;
+    for (const light of lightList) {
+      const dx = worldX - light.x;
+      const dy = worldY - light.y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance > LIGHT_RADIUS) continue;
+      glow += light.strength * (1 - distance / LIGHT_RADIUS);
+    }
+    return glow;
+  };
   // The zone the camera stands in: everything outside it is veiled, so a biome
   // change reads as a portal instead of a patchwork.
   const cameraZone = zones ? zonesAt(Math.floor(camera.x), Math.floor(camera.y)) : 0;
@@ -187,12 +205,13 @@ export function renderFrame({
         worldY += stepY;
         continue;
       }
+      const glow = lightList ? glowAt(worldX, worldY) : 0;
       writePixel(
         pixels,
         index,
         source.data,
         texelIndex(source, worldX * FLOOR_TILES, worldY * FLOOR_TILES),
-        rowLight[ci],
+        glow > 0 ? Math.min(MAX_LIGHT, rowLight[ci] + glow) : rowLight[ci],
         entry.fog,
         veil > 0 ? Math.min(1, rowFog[ci] + veil) : rowFog[ci],
       );
@@ -282,20 +301,22 @@ export function renderFrame({
     // u from the face's world coordinate along the wall, v from the position
     // inside the span: one texture repeat per cell and per wall height.
     const u = along - Math.floor(along);
+    // The hit point on the wall face decides how much torch light it gets.
+    const hitX = vertical ? camera.x + distance * rayX : along;
+    const hitY = vertical ? along : camera.y + distance * rayY;
+    const wallGlow = lightList ? glowAt(hitX, hitY) : 0;
     const light =
       clamp(
-        (1 / (1 + distance * entry.falloff)) * entry.gain,
+        (1 / (1 + distance * entry.falloff)) * entry.gain + wallGlow,
         entry.ambient * entry.gain,
         MAX_LIGHT,
       ) * (vertical ? 1 : NS_LIGHT);
     // A wall of the neighbouring biome is veiled too, so a portal never shows
     // the other stone at full brightness.
     const fogMix = Math.min(1, distance / (FOG_RANGE + distance) + veilAt(cellX, cellY));
-    // Square texels: the wall is `wallHeight` cells tall but one cell wide, so
-    // the vertical texture span has to be `wallHeight` of the texture, not all
-    // of it. Otherwise every stone is stretched 2.4x horizontally. A door keeps
-    // the full height: a door is as tall as the wall.
-    const vScale = doorTexture ? 1 : camera.wallHeight;
+    // The wall art is pre-squashed to the wall's aspect (see assets/CREDITS.md),
+    // so the texture covers the face exactly once: full height, nothing cropped.
+    const vScale = 1;
     const vStep = (texHeight * vScale) / lineHeight;
     let v = ((start - horizonRow) / lineHeight + HALF) * texHeight * vScale;
     // u is clamped once per column (two edge cells fall outside 0..1 only by
@@ -322,6 +343,30 @@ export function renderFrame({
     sprites,
     depth,
   });
+
+  // Dust motes last: single bright pixels that drift through the beam of the
+  // torch and vanish behind walls.
+  if (Array.isArray(dust) && dust.length > 0) {
+    const dirX = camera.dirX;
+    const dirY = camera.dirY;
+    for (const mote of dust) {
+      const dx = mote.x - camera.x;
+      const dy = mote.y - camera.y;
+      const forward = dx * dirX + dy * dirY;
+      if (forward <= 0.15) continue;
+      const lateral = dy * dirX - dx * dirY;
+      const column = Math.round(width / 2 + (lateral / forward) * camera.proj);
+      const row = Math.round(horizonRow + (camera.proj * (HALF - mote.z)) / forward);
+      if (column < 0 || column >= width || row < 0 || row >= height) continue;
+      if (depth[column] > 0 && depth[column] < forward) continue;
+      const fade = 1 - Math.min(1, forward / 3.5);
+      if (fade <= 0.05) continue;
+      const index = (row * width + column) * 4;
+      pixels[index] = Math.min(255, pixels[index] + 150 * fade);
+      pixels[index + 1] = Math.min(255, pixels[index + 1] + 130 * fade);
+      pixels[index + 2] = Math.min(255, pixels[index + 2] + 95 * fade);
+    }
+  }
 }
 
 // How long a hit flash lasts, mirroring sprites.js so the renderer can turn the

@@ -13,9 +13,10 @@
 //   fog      hex colour the far distance blends toward
 //
 // Sprite keys (asset paths under the page's assets directory):
-//   props     2..4 keys placed at the dead ends
-//   startProp the one prop the start cell gets
 //   monsters  1..2 keys; one is spawned per monster
+//
+// Nothing stands on the floor: doors, banners and wall torches are painted onto
+// wall faces (see DECOR_TEXTURES in sprites.js).
 //
 // Four biomes only: they have to be distinguishable at 64x64, and one maze may
 // hold two or three of them side by side (see assignZones).
@@ -30,8 +31,6 @@ export const THEMES = [
     falloff: 0.22,
     gain: 2.6,
     fog: '#0c0e12',
-    props: ['props/statue.png', 'props/column.png'],
-    startProp: 'props/statue.png',
     monsters: ['sprites/goblin.png', 'sprites/gnoll.png'],
   },
   {
@@ -44,8 +43,6 @@ export const THEMES = [
     falloff: 0.16,
     gain: 1.7,
     fog: '#061618',
-    props: ['props/column.png', 'props/statue.png', 'props/fountain.png'],
-    startProp: 'props/fountain.png',
     monsters: ['sprites/jelly.png', 'sprites/bat.png'],
   },
   {
@@ -58,8 +55,6 @@ export const THEMES = [
     falloff: 0.2,
     gain: 2.3,
     fog: '#1a0805',
-    props: ['props/statue.png', 'props/column.png'],
-    startProp: 'props/statue.png',
     monsters: ['sprites/jelly.png', 'sprites/orc.png'],
   },
   {
@@ -75,8 +70,6 @@ export const THEMES = [
     falloff: 0.1,
     gain: 1.5,
     fog: '#2a3438',
-    props: ['props/tree.png', 'props/column.png'],
-    startProp: 'props/tree.png',
     monsters: ['sprites/gnoll.png', 'sprites/bat.png'],
   },
 ];
