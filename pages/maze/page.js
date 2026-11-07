@@ -16,10 +16,11 @@ const FOV = (66 * Math.PI) / 180;
 // Projection-plane distance for a 1-unit-tall wall: the geometrically correct
 // scale, so the corridor reads as a corridor instead of a narrow shaft.
 const PROJ = 32 / Math.tan(FOV / 2);
-// Effective wall height in cell units. A corridor is one cell wide, so a wall of
-// a full cell would hide floor and ceiling behind it; a little under 0.7 makes
-// the corridor read as a roomy dungeon passage instead of a slit.
-const WALL_HEIGHT = 0.68;
+// Effective wall height in cell units. The corridor is one cell wide, so a wall
+// as tall as the cell fills the whole screen when the camera faces it head-on at
+// 0.5 cells (which happens at every junction) — a screensaver must never lose
+// floor and ceiling. 0.42 keeps the passage readable at every distance.
+const WALL_HEIGHT = 0.42;
 // Stone courses as a fraction of the wall height.
 const MORTAR_COURSES = [0.3, 0.72];
 
@@ -30,7 +31,11 @@ const WEST = 3;
 // `state.heading` is always an angle in radians; `state.dir` is the compass
 // index (N, E, S, W) the walk logic works with. Keeping them apart is what makes
 // a turn interpolation and a corridor decision the same value in the code.
-const DIR_ANGLE = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
+// World y grows downwards, so north points up the screen: N = -PI/2, E = 0,
+// S = +PI/2, W = PI. The renderer's `cos/sin(heading)` and the walker's compass
+// index must be the same direction — a 90 degree offset reads as a camera that
+// walks sideways into the walls.
+const DIR_ANGLE = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
 // Signed travel along the walking axis, per compass index: N shortens y (world
 // y grows downwards), E lengthens x, S lengthens y, W shortens x.
 const DIR_STEP = [-1, 1, 1, -1];
