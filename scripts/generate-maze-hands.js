@@ -1,20 +1,25 @@
 #!/usr/bin/env node
 // Generates the first-person hand sprites for the maze page
-// (pages/maze/assets/hands/*.png) at 24x24, nearest-neighbour, no smoothing.
+// (pages/maze/assets/hands/*.png), nearest-neighbour, no smoothing.
 // Run: node scripts/generate-maze-hands.js
 //
 // The panel is 64x64 and the sprites sit in its bottom corners, so both are
 // built from a solid silhouette with a one-pixel dark outline and shaded
-// inside: the torch's flame and haft are drawn with spans and a disc-free
-// teardrop, the sword is listed pixel by pixel (it is a diagonal, which a span
-// cannot express). Edit a shape, rerun, look at the PNGs.
+// inside. The torch's flame and haft are drawn with spans and a disc-free
+// teardrop. The sword is a diagonal, which a span cannot express: its art is
+// authored sideways at three times the drawn resolution and then rotated onto
+// the pose, so a 4-pixel blade can carry an edge, a face and a spine. Edit a
+// shape, rerun, look at the PNGs.
 
 import { createCanvas } from 'canvas';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 
-const SIZE = 24;
+// The torch stays 24x24; the sword is a 30x30 sprite (the largest that still
+// fits the corner with a one-pixel margin).
+const TORCH_SIZE = 24;
+const SWORD_SIZE = 30;
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../pages/maze/assets/hands');
 
 const PALETTE = {
@@ -26,9 +31,10 @@ const PALETTE = {
   G: '#744a27', // grip / haft
   H: '#a06a37', // haft light
   I: '#2a2c36', // iron dark
+  i: '#3f4350', // guard, shaded iron
   m: '#8d94a3', // steel shade
   M: '#dde5f0', // steel
-  w: '#ffffff', // steel edge highlight
+  W: '#b07a45', // grip: the brighter wrap line
   a: '#8a2005', // flame outer, dark
   b: '#e04f0c', // flame outer
   c: '#ff8f22', // flame mid
@@ -36,11 +42,12 @@ const PALETTE = {
   e: '#fff6d2', // flame core hot
 };
 
-const canvasOf = () => Array.from({ length: SIZE }, () => new Array(SIZE).fill('.'));
+const canvasOf = (width = TORCH_SIZE, height = width) =>
+  Array.from({ length: height }, () => new Array(width).fill('.'));
 
 // Paints one pixel, ignoring marks that are transparent.
 function put(rows, x, y, key) {
-  if (x < 0 || y < 0 || x >= SIZE || y >= SIZE || key === '.') return;
+  if (x < 0 || y < 0 || y >= rows.length || x >= rows[0].length || key === '.') return;
   rows[y][x] = key;
 }
 
@@ -50,16 +57,18 @@ function span(rows, y, x0, x1, key) {
 }
 
 // Every opaque pixel touching a hole becomes outline: that dark edge is what
-// keeps a 24-pixel sprite readable against any stone.
+// keeps a small sprite readable against any stone.
 function outline(rows) {
+  const height = rows.length;
+  const width = rows[0].length;
   const copy = rows.map((row) => row.slice());
-  for (let y = 0; y < SIZE; y++) {
-    for (let x = 0; x < SIZE; x++) {
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
       if (rows[y][x] === '.' || rows[y][x] === 'o') continue;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = x + dx;
         const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= SIZE || ny >= SIZE) continue;
+        if (nx < 0 || ny < 0 || ny >= height || nx >= width) continue;
         if (rows[ny][nx] === '.') copy[ny][nx] = 'o';
       }
     }
@@ -68,11 +77,13 @@ function outline(rows) {
 }
 
 function toPng(rows, file) {
-  const canvas = createCanvas(SIZE, SIZE);
+  const height = rows.length;
+  const width = rows[0].length;
+  const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
-  for (let y = 0; y < SIZE; y++) {
-    for (let x = 0; x < SIZE; x++) {
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
       const key = rows[y][x];
       if (key === '.') continue;
       const color = PALETTE[key];
@@ -176,65 +187,160 @@ function flame(frame) {
 function torch(frame) {
   const rows = torchBase();
   const fire = flame(frame);
-  for (let y = 0; y < SIZE; y++) {
-    for (let x = 0; x < SIZE; x++) if (fire[y][x] !== '.') rows[y][x] = fire[y][x];
+  for (let y = 0; y < TORCH_SIZE; y++) {
+    for (let x = 0; x < TORCH_SIZE; x++) if (fire[y][x] !== '.') rows[y][x] = fire[y][x];
   }
   return outline(rows);
 }
 
-// The sword: explicit 24x24 art. The blade runs from the bottom-right corner up
-// to the top-middle, three texels wide per row so it stays steel at native size
-// (a white edge on the upper-left, collinear with the blade's dark spine, and the
-// shaded steel around them). The crossguard crosses it at row 12; the grip and
-// the pommel run down into the corner.
-const SWORD = [
-  '........................',
-  '......................o.',
-  '....................oMwo',
-  '...................oMwoo',
-  '..................oMmoo.',
-  '.................oMmoo..',
-  '................oMmoo...',
-  '...............oMmoo....',
-  '..............oMmoo.....',
-  '.............oMmoo......',
-  '............oMmoo.......',
-  '...........oMmoo........',
-  '.........oIMMoI.........',
-  '......oIIIIIoIIIIo......',
-  '.......oGGmGGGo.........',
-  '........oGmGGo..........',
-  '.........oGgGo..........',
-  '.........oGgGo..........',
-  '.........oGgGo..........',
-  '.........oIooo..........',
-  '........................',
-  '........................',
-  '........................',
-  '........................',
-  '........................',
+// The sword: a 30x30 sprite, the largest that still fits the bottom-right
+// corner of the 64x64 view with a one-pixel margin, and the same 30x30 box for
+// both frames so the swap never moves the hand.
+//
+// The art is authored once, in the sword's own frame, at three times the drawn
+// resolution (one sprite pixel is a third of a frame pixel). That is what makes
+// the shading readable: a 4-pixel blade gets a lit edge, a steel face and a
+// shaded spine. The frame is then rotated onto the pose and sampled with a
+// majority vote per frame pixel, and `outline()` lays the dark edge on every
+// side afterwards, so the border is one pixel wide whatever the angle.
+
+// Both frames keep the hilt in the bottom-right corner: `guard` is the point on
+// the frame where the crossguard sits and `angle` the blade's lean from straight
+// up (negative is up-left). Rest holds the blade 55 degrees up-left, out of the
+// corner toward the view's centre; swing has pulled it back across to 36
+// degrees, with speed lines behind it, so a hit reads as a strike, not a blink.
+const SWORD_POSES = {
+  rest: { angle: -55, guard: [21, 17] },
+  swing: { angle: -36, guard: [21, 18], streak: true },
+};
+
+// One character per sprite pixel, x to the right, y down, rotated onto the
+// pose. Nothing here has an outline yet.
+//
+//   rows 0-3    the blade: a lit face, a shaded spine, a single-pixel point
+//   rows 4-6    the ricasso: the blade one pixel wider on each side
+//   rows 7-9    the crossguard: a bar two pixels wider than the blade on each
+//               side, bright steel across the middle, iron under it
+//   rows 10-14  the grip: a dark leather wrap with a lit edge and a brighter
+//               wrap line, so the handle reads as a handle
+//   rows 15-17  the pommel: an iron knob, one pixel wider than the grip
+const SWORD_SPRITE = [
+  '...M....',
+  '....MMm.',
+  '...MMMm.',
+  '...MMMm.',
+  '..MMMMmm',
+  '..MMMMmm',
+  '..MMMMmm',
+  'IMmmmMI.',
+  'IMMMMMI.',
+  'IIIIIII.',
+  '..GGGg..',
+  '..GGGg..',
+  '..GWGg..',
+  '..GGGg..',
+  '.IIIIII.',
+  'IIIIIiII',
+  '.IIIIII.',
 ];
-// The swing frame: the same sword thumbed back and down, the blade turning
-// flatter, so a hit reads as a strike instead of a one-frame blink.
-function swingArt(art) {
-  const rows = canvasOf();
-  for (let y = 0; y < SIZE - 2; y++) {
-    for (let x = 3; x < SIZE; x++) rows[y + 2][x - 3] = art[y][x];
+
+// Sprite pixels per frame pixel: a frame pixel covers SWORD_STEP x SWORD_STEP
+// sprite pixels, so the sampling grid never shifts and the blade's shading is
+// readable at native size.
+const SWORD_STEP = 3;
+// Sprite row of the crossguard's top, and the column of the blade's centre line.
+const SWORD_BASE = 7;
+const SWORD_HALF = 4;
+// Frame pixels from the crossguard to the tip: 7 sprite rows at this step, which
+// is the reach that leaves the blade inside the 30x30 box at these angles and
+// leaves the hilt a pixel off the frame's edge.
+const SWORD_REACH = 12;
+
+function sword(pose) {
+  const rows = canvasOf(SWORD_SIZE, SWORD_SIZE);
+  // The sprite is turned about the crossguard: every hand-drawn part is offset
+  // from it, so the hilt hangs below it whatever the blade's angle.
+  const [gx, gy] = pose.guard;
+  const angle = (pose.angle * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  // Sprite rows per frame pixel.
+  const scale = SWORD_REACH / 7;
+
+  for (let y = 0; y < SWORD_SIZE; y++) {
+    for (let x = 0; x < SWORD_SIZE; x++) {
+      // Nine sub-samples per frame pixel. The pixel takes the colour most of
+      // them agree on, and is left empty when nothing is covered: the majority
+      // vote keeps the lit edge a line instead of a chessboard and turns the
+      // grip's lean into whole-pixel steps.
+      const votes = new Map();
+      for (let i = 0; i < SWORD_STEP; i++) {
+        for (let j = 0; j < SWORD_STEP; j++) {
+          const dx = x + (i + 0.5) / SWORD_STEP - gx;
+          const dy = y + (j + 0.5) / SWORD_STEP - gy;
+          // Height above the guard, and the distance from the blade's centre.
+          const up = (dx * sin - dy * cos) / scale;
+          const across = dx * cos + dy * sin;
+          const key = SWORD_SPRITE[SWORD_BASE - Math.round(up)]?.[Math.round(SWORD_HALF - across)] ?? '.';
+          votes.set(key, (votes.get(key) ?? 0) + 1);
+        }
+      }
+      let winner = '.';
+      for (const [key, count] of votes) if (count >= (votes.get(winner) ?? 0)) winner = key;
+      put(rows, x, y, winner);
+    }
   }
-  return rows.map((row) => row.join(''));
+
+  // A stray pixel with no neighbour is not part of the sword: a rotation can
+  // leave one floating off the pommel.
+  for (let y = 0; y < SWORD_SIZE; y++) {
+    for (let x = 0; x < SWORD_SIZE; x++) {
+      if (rows[y][x] === '.') continue;
+      if (neighbours(rows, x, y) === 0) rows[y][x] = '.';
+    }
+  }
+
+  // The streak is painted under the sword and before the outline, so it hides
+  // behind the blade where the two overlap and still gets its own dark edge.
+  if (pose.streak) {
+    // Three speed lines trailing the blade's lit edge, each parallel to the
+    // blade and a pixel further out across it: the blade's own path in the air,
+    // so a hit reads as a strike. They start on the blade and leave it as they
+    // run down toward the hand.
+    const lines = [
+      { gap: 1.6, from: 0, to: 7 },
+      { gap: 3.2, from: 2, to: 9 },
+      { gap: 4.8, from: 4, to: 10 },
+    ];
+    for (const line of lines) {
+      for (let along = line.from; along <= line.to; along++) {
+        // `along` runs down the blade from the guard; `gap` across it, to the
+        // lit side, which is the upper left.
+        const x = Math.round(gx + sin * along - cos * line.gap);
+        const y = Math.round(gy + cos * along - sin * line.gap);
+        if (rows[y]?.[x] !== '.') continue;
+        put(rows, x, y, along > line.to - 3 ? 'I' : 'm');
+      }
+    }
+  }
+  return outline(rows);
 }
 
-function fromArt(art) {
-  const rows = canvasOf();
-  art.forEach((line, y) => {
-    if (line.length !== SIZE) throw new Error(`sword row ${y} is ${line.length} wide`);
-    line.split('').forEach((key, x) => put(rows, x, y, key));
-  });
-  return rows;
+// How many of a pixel's eight neighbours are drawn.
+function neighbours(rows, x, y) {
+  let count = 0;
+  for (let ny = y - 1; ny <= y + 1; ny++) {
+    for (let nx = x - 1; nx <= x + 1; nx++) {
+      if (nx === x && ny === y) continue;
+      if (nx < 0 || ny < 0 || nx >= SWORD_SIZE || ny >= SWORD_SIZE) continue;
+      if (rows[ny][nx] !== '.') count++;
+    }
+  }
+  return count;
 }
 
 const written = [];
 for (let frame = 0; frame < 3; frame++) written.push(toPng(torch(frame), `torch${frame}.png`));
-written.push(toPng(fromArt(SWORD), 'sword0.png'));
-written.push(toPng(fromArt(swingArt(SWORD)), 'sword1.png'));
+written.push(toPng(sword(SWORD_POSES.rest), 'sword0.png'));
+written.push(toPng(sword(SWORD_POSES.swing), 'sword1.png'));
 console.log(`wrote ${written.join(', ')} to ${OUT}`);

@@ -464,9 +464,10 @@ function updateAtmosphere(dt, engaged) {
 
 // The first-person view: a burning torch in one hand and a sword in the other.
 // They are drawn over the finished frame with the shared canvas helpers, with a
-// small bob while walking and a swing on every hit. Both 24x24 sprites live in
-// the bottom corners: the corridor's centre and its vanishing point stay clear,
-// and the assets carry their own transparency, so nothing is clipped.
+// small bob while walking and a swing on every hit. The torch is 24x24 in the
+// bottom-left corner, the sword 30x30 in the bottom-right one, one pixel off the
+// edge: the corridor's centre and its vanishing point stay clear, and the
+// assets carry their own transparency, so nothing is clipped.
 const HAND_FRAMES = 3;
 function drawHands() {
   const bob = Math.round(Math.sin(state.bob) * 2);
@@ -474,7 +475,7 @@ function drawHands() {
   const sword = handAssets[state.swing > 0 ? 'hands/sword1.png' : 'hands/sword0.png'];
   const swingDrop = state.swing > 0 ? -4 : 0;
   if (torch) drawAsset(torch, 0, 40 + bob);
-  if (sword) drawAsset(sword, 40, 40 + bob + swingDrop);
+  if (sword) drawAsset(sword, 33, 33 + bob + swingDrop);
 }
 
 // Dust motes drift around the camera: a mote that leaves the window in front of
