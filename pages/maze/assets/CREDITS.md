@@ -13,6 +13,7 @@ No attribution is required; this file is the courtesy notice.
 | `floors/` | `cobble`, `dirt`, `crystal`, `grass` | `dc-dngn/floor/` |
 | `sprites/` | `goblin`, `orc`, `gnoll`, `jelly`, `bat` | `dc-mon/` |
 | `props/` | `door`, `door_open`, `statue`, `fountain`, `column`, `stairs`, `tree` | `dc-dngn/`, `dc-dngn/gateways/` |
+| `hands/` | `torch0..2`, `sword0..1` | not from this set: generated in-repo by `scripts/generate-maze-hands.js` |
 
 `walls/hedge.png` is generated in-repo from `floors/grass.png` (darkened and
 noised) for the outdoor biome; it is a derivative of the same CC0 tile.

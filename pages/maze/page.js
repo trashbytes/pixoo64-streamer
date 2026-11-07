@@ -464,39 +464,50 @@ function updateAtmosphere(dt, engaged) {
 
 // The first-person view: a burning torch in one hand and a sword in the other.
 // They are drawn over the finished frame with the shared canvas helpers, with a
-// small bob while walking and a swing on every hit.
+// small bob while walking and a swing on every hit. Both 24x24 sprites live in
+// the bottom corners: the corridor's centre and its vanishing point stay clear,
+// and the assets carry their own transparency, so nothing is clipped.
 const HAND_FRAMES = 3;
 function drawHands() {
   const bob = Math.round(Math.sin(state.bob) * 2);
   const torch = handAssets['hands/torch' + state.flameFrame + '.png'];
   const sword = handAssets[state.swing > 0 ? 'hands/sword1.png' : 'hands/sword0.png'];
   const swingDrop = state.swing > 0 ? -4 : 0;
-  if (torch) drawAsset(torch, 1, 40 + bob);
+  if (torch) drawAsset(torch, 0, 40 + bob);
   if (sword) drawAsset(sword, 40, 40 + bob + swingDrop);
 }
 
-// Dust motes drift around the camera: a mote that falls outside the window is
-// wrapped around again, so a handful of them is enough for a whole chapter.
-const DUST_COUNT = 26;
-function updateDust(dt) {
-  if (state.dust.length === 0) {
-    for (let i = 0; i < DUST_COUNT; i++) {
-      state.dust.push({
-        x: state.x + (Math.random() - 0.5) * 6,
-        y: state.y + (Math.random() - 0.5) * 6,
-        z: 0.15 + Math.random() * 0.6,
-        drift: 0.02 + Math.random() * 0.05,
-      });
-    }
+// Dust motes drift around the camera: a mote that leaves the window in front of
+// the camera is wrapped around to the other side, so a handful of them keeps
+// the air alive for a whole chapter. The window is short (the renderer only
+// draws dust within 2.5 cells) and never reaches the ceiling.
+const DUST_COUNT = 9;
+const DUST_WINDOW = 2.4;
+function seedDust() {
+  state.dust.length = 0;
+  for (let i = 0; i < DUST_COUNT; i++) {
+    state.dust.push({
+      x: state.x + (state.random() - 0.5) * 2 * DUST_WINDOW,
+      y: state.y + (state.random() - 0.5) * 2 * DUST_WINDOW,
+      // Below eye level only: the ceiling band of the view stays clear.
+      z: 0.1 + state.random() * 0.35,
+      drift: 0.03 + state.random() * 0.04,
+      phase: state.random() * Math.PI * 2,
+    });
   }
+}
+
+function updateDust(dt) {
+  if (state.dust.length === 0) seedDust();
   for (const mote of state.dust) {
     mote.z -= mote.drift * dt;
-    if (mote.z < 0.1) mote.z += 0.65;
-    // Keep the cloud around the camera without teleporting a mote across the view.
+    if (mote.z < 0.08) mote.z += 0.4;
+    // An axis-aligned window around the camera: wrap the mote to the far side
+    // instead of letting it trail behind the walker forever.
     const dx = mote.x - state.x;
     const dy = mote.y - state.y;
-    if (Math.abs(dx) > 4) mote.x -= Math.sign(dx) * 8;
-    if (Math.abs(dy) > 4) mote.y -= Math.sign(dy) * 8;
+    if (Math.abs(dx) > DUST_WINDOW) mote.x -= Math.sign(dx) * 2 * DUST_WINDOW;
+    if (Math.abs(dy) > DUST_WINDOW) mote.y -= Math.sign(dy) * 2 * DUST_WINDOW;
   }
 }
 

@@ -24,6 +24,31 @@ const HALF = 0.5;
 const FOG_RANGE = 14;
 // Ceiling for the light factor: a theme may brighten its dark tiles beyond 1.
 const MAX_LIGHT = 3.2;
+// The floor and the near stone already sit at the light clamp, so a torch that
+// only adds brightness changes nothing on screen. The light value a torch
+// produces is instead spent on warmth: a lit pixel is pushed toward amber, at a
+// level below the clamp so bright faces keep room for a hue shift, and at least
+// as bright as the unlit stone so a pool never reads as a shadow. Amber renders
+// distinctly warm through the panel's own greenish white balance
+// ([100, 100, 40]). The wall torches warm their own pool less than the torch in
+// the walker's hand, so the hand still lights the corridor it faces.
+const AMBER_RED = 1.25;
+const AMBER_GREEN = 0.7;
+const AMBER_BLUE = 0.12;
+const WARM_LEVEL = 0.85;
+// The hand light is a pool at the walker's feet: short, so the far end of the
+// corridor stays cold and dark, and wide enough that the near floor is warm.
+const HAND_LIGHT_RADIUS = 3.2;
+const HAND_LIGHT_STRENGTH = 1;
+// A wall torch lights its own face and the floor beneath it at full warmth.
+const WALL_MIX = 0.3;
+// A weak torch value is squared away, so the edge of a pool fades out instead
+// of leaving a ring where the radius test cuts off.
+const WARM_CURVE = 2;
+// Dust is drawn only this far from the camera, and it is a dim warm amber: a
+// bright mote on a dark wall reads as noise, not as air.
+const DUST_RANGE = 2.5;
+const DUST_TINT = [70, 54, 30];
 // A neighbouring biome is veiled: you see it through the portal, darkened toward
 // its fog colour, instead of its stone being mixed into your own corridor.
 const PORTAL_VEIL = 0.5;
@@ -37,6 +62,17 @@ const QUARTER = 0.25;
 function parseHex(hex) {
   const value = typeof hex === 'string' && hex[0] === '#' ? Number.parseInt(hex.slice(1), 16) : 0;
   return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
+}
+
+// Highlight roll-off: `texel * light` easily reaches twice the range near the
+// camera, and a hard clamp turned a lit ceiling into a flat yellow-white band.
+// Everything up to `KNEE` stays untouched; above it the curve approaches 255
+// without reaching it, so a highlight keeps its shape.
+const KNEE = 200;
+const HEADROOM = 55;
+function tone(value) {
+  if (value <= KNEE) return value;
+  return KNEE + (HEADROOM * (value - KNEE)) / (HEADROOM + (value - KNEE));
 }
 
 function clamp(value, low, high) {
@@ -68,6 +104,7 @@ function writePixel(
   flash = 0,
   underlay = null,
   underlayTexel = 0,
+  warm = 0,
 ) {
   const keep = 1 - fogMix;
   // A hit flashes the sprite toward white before it is lit and fogged.
@@ -77,10 +114,42 @@ function writePixel(
   let red = (data[texel] + lift) * light * keep + fog[0] * fogMix;
   let green = (data[texel + 1] + liftG) * light * keep + fog[1] * fogMix;
   let blue = (data[texel + 2] + liftB) * light * keep + fog[2] * fogMix;
+  // Torch light is warmth: the pixel is pushed toward amber at a level just
+  // under its own brightness, scaled by the torch value the caller's radius
+  // test produced. It runs before the fog, so a lit pool turns warm while the
+  // far end of the corridor keeps its cold distance colour.
+  if (warm > 0) {
+    const peak = Math.max(red, green, blue);
+    const amount = warm >= 1 ? 1 : warm ** WARM_CURVE;
+    const luminance = red * 0.299 + green * 0.587 + blue * 0.114;
+    const level = luminance * WARM_LEVEL;
+    const warmRed = red + (level * AMBER_RED - red) * amount;
+    const warmGreen = green + (level * AMBER_GREEN - green) * amount;
+    const warmBlue = blue + (level * AMBER_BLUE - blue) * amount;
+    // A pool must never read as a shadow: if the amber came out darker than the
+    // stone (a dark, saturated floor loses its blue), it is scaled back up.
+    const kept = warmRed * 0.299 + warmGreen * 0.587 + warmBlue * 0.114;
+    const boost = kept < luminance ? luminance / (kept + 1) : 1;
+    red = warmRed * boost;
+    green = warmGreen * boost;
+    blue = warmBlue * boost;
+    // Warmth shifts the hue, it must never add brightness: a bright stone lit by
+    // a torch clipped to a yellow-white streak at the screen edge. Scaling the
+    // tinted pixel back to its own peak keeps a highlight a highlight.
+    const tintedPeak = Math.max(red, green, blue);
+    if (tintedPeak > peak && tintedPeak > 0) {
+      const scale = peak / tintedPeak;
+      red *= scale;
+      green *= scale;
+      blue *= scale;
+    }
+  }
   // A wall decoration is alpha-composited over the biome's stone: a torch or a
   // banner covers only its own pixels, and the stone shows through around it.
   // Without this the transparent texels were written as black and every
-  // decoration left a black rectangle on the wall.
+  // decoration left a black rectangle on the wall. The stone underneath is the
+  // unlit write: the decoration's own opaque pixels took the warmth above, but
+  // the stone around it must not be lit twice.
   if (underlay) {
     const alpha = data[texel + 3] / 255;
     if (alpha < 1) {
@@ -92,9 +161,9 @@ function writePixel(
       blue = blue * alpha + (stoneB * light * keep + fog[2] * fogMix) * (1 - alpha);
     }
   }
-  pixels[index] = red;
-  pixels[index + 1] = green;
-  pixels[index + 2] = blue;
+  pixels[index] = tone(red);
+  pixels[index + 1] = tone(green);
+  pixels[index + 2] = tone(blue);
   pixels[index + 3] = 255;
 }
 
@@ -144,8 +213,10 @@ export function renderFrame({
       ? zones[cellY * size + cellX]
       : 0;
   const themeAt = (cellX, cellY) => info[Math.min(info.length - 1, zonesAt(cellX, cellY))];
-  // Torch light: a warm, distance-weighted addition to a surface's brightness.
-  // The radius is small, so the inner loops only test a handful of lights.
+  // Torch light: a warm pool around every flame, with an inverse-square
+  // falloff squared a second time so the edge of the pool is visible instead of
+  // an even wash. The radius is small, so the inner loops only test a handful of
+  // lights.
   const lightList = Array.isArray(lights) ? lights : null;
   const LIGHT_RADIUS = 3.2;
   const glowAt = (worldX, worldY) => {
@@ -156,23 +227,23 @@ export function renderFrame({
       const dy = worldY - light.y;
       const distance = Math.sqrt(dx * dx + dy * dy);
       if (distance > LIGHT_RADIUS) continue;
-      glow += light.strength * (1 - distance / LIGHT_RADIUS);
+      const falloff = 1 - distance / LIGHT_RADIUS;
+      glow += light.strength * falloff * falloff;
     }
     return glow;
   };
-  // The walker's own torch: a warm light a little in front of the camera, so the
-  // floor and the near walls are lit by the hand that carries it while the far
-  // end of the corridor stays dark.
-  const HAND_LIGHT_RADIUS = 2.8;
-  const HAND_LIGHT_STRENGTH = 0.7;
-  const handX = camera.x + camera.dirX * 0.3;
-  const handY = camera.y + camera.dirY * 0.3;
+  // The walker's own torch: a warm pool under the camera, so the floor and the
+  // near walls are warmed by the hand that carries it while the far end of the
+  // corridor stays cold and dark.
+  const handX = camera.x;
+  const handY = camera.y;
   const handGlowAt = (worldX, worldY) => {
     const dx = worldX - handX;
     const dy = worldY - handY;
     const distance = Math.sqrt(dx * dx + dy * dy);
     if (distance > HAND_LIGHT_RADIUS) return 0;
-    return HAND_LIGHT_STRENGTH * (1 - distance / HAND_LIGHT_RADIUS);
+    const falloff = 1 - distance / HAND_LIGHT_RADIUS;
+    return HAND_LIGHT_STRENGTH * falloff * falloff;
   };
 
   // The zone the camera stands in: everything outside it is veiled, so a biome
@@ -249,7 +320,8 @@ export function renderFrame({
         worldY += stepY;
         continue;
       }
-      const glow = (lightList ? glowAt(worldX, worldY) : 0) + handGlowAt(worldX, worldY);
+      const glow =
+        (lightList ? glowAt(worldX, worldY) * WALL_MIX : 0) + handGlowAt(worldX, worldY);
       writePixel(
         pixels,
         index,
@@ -258,6 +330,10 @@ export function renderFrame({
         glow > 0 ? Math.min(MAX_LIGHT, rowLight[ci] + glow) : rowLight[ci],
         entry.fog,
         veil > 0 ? Math.min(1, rowFog[ci] + veil) : rowFog[ci],
+        0,
+        null,
+        0,
+        glow,
       );
       worldX += stepX;
       worldY += stepY;
@@ -352,7 +428,7 @@ export function renderFrame({
     // The hit point on the wall face decides how much torch light it gets.
     const hitX = vertical ? camera.x + distance * rayX : along;
     const hitY = vertical ? along : camera.y + distance * rayY;
-    const wallGlow = glowAt(hitX, hitY) + handGlowAt(hitX, hitY);
+    const wallGlow = glowAt(hitX, hitY) * WALL_MIX + handGlowAt(hitX, hitY);
     const light =
       clamp(
         (1 / (1 + distance * entry.falloff)) * entry.gain + wallGlow,
@@ -395,6 +471,7 @@ export function renderFrame({
         0,
         underlay,
         underlayTexel,
+        wallGlow,
       );
     }
   }
@@ -413,8 +490,9 @@ export function renderFrame({
     depth,
   });
 
-  // Dust motes last: single bright pixels that drift through the beam of the
-  // torch and vanish behind walls.
+  // Dust motes last: sparse warm specks drifting through the torch beam that
+  // vanish behind walls and in the dark distance. They only sit near the camera,
+  // below eye level, and dim with distance, so they read as dust and not noise.
   if (Array.isArray(dust) && dust.length > 0) {
     const dirX = camera.dirX;
     const dirY = camera.dirY;
@@ -427,13 +505,18 @@ export function renderFrame({
       const column = Math.round(width / 2 + (lateral / forward) * camera.proj);
       const row = Math.round(horizonRow + (camera.proj * (HALF - mote.z)) / forward);
       if (column < 0 || column >= width || row < 0 || row >= height) continue;
+      // Nothing in the ceiling: a speck that high reads as a dead pixel.
+      if (row < horizonRow) continue;
       if (depth[column] > 0 && depth[column] < forward) continue;
-      const fade = 1 - Math.min(1, forward / 3.5);
+      const fade = 1 - Math.min(1, forward / DUST_RANGE);
       if (fade <= 0.05) continue;
       const index = (row * width + column) * 4;
-      pixels[index] = Math.min(255, pixels[index] + 150 * fade);
-      pixels[index + 1] = Math.min(255, pixels[index + 1] + 130 * fade);
-      pixels[index + 2] = Math.min(255, pixels[index + 2] + 95 * fade);
+      for (let channel = 0; channel < 3; channel++) {
+        pixels[index + channel] = Math.min(
+          255,
+          pixels[index + channel] + DUST_TINT[channel] * fade,
+        );
+      }
     }
   }
 }
