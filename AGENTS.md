@@ -163,6 +163,8 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   never once per frame.
 - **The rotation order is part of the product**: `gifs` 0, `clock` 1, `weather` 2, `temps` 3,
   `maze` 4.
+- **`maze` runs at 5 fps and that is its maximum** — a faster page only competes with the
+  panel's own frame budget; do not raise it.
 
 ## Development and deployment
 

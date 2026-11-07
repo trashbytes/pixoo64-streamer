@@ -3,7 +3,9 @@
 # (or listed in display.rotation.only).
 enabled: true
 order: 4
-framerate: 10
+# 5 fps is the ceiling for this page: the Pixoo driver pushes one HTTP frame per
+# tick, and a faster page only competes with the panel's own frame budget.
+framerate: 5
 background: true
 settings:
   size: 11     # odd cell grid dimension (border ring stays solid)
