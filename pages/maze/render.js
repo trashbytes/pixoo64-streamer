@@ -62,42 +62,52 @@ function writePixel(pixels, index, data, texel, light, fog, fogMix) {
   pixels[index + 3] = 255;
 }
 
-export function renderFrame({ pixels, width, height, maze, camera, theme, textures, sprites }) {
-  const wall = textures[theme.wall] ?? null;
-  const floor = textures[theme.floor] ?? null;
-  const ceiling = theme.sky ? null : textures[theme.ceiling] ?? null;
+// One entry per biome: the textures and the lighting numbers resolved once per
+// frame, so the inner loops only index a small array instead of a theme object.
+function themeInfo(themes, textures) {
+  return themes.map((theme) => ({
+    wall: textures[theme.wall] ?? null,
+    floor: textures[theme.floor] ?? null,
+    ceiling: theme.sky ? null : textures[theme.ceiling] ?? null,
+    skyZenith: theme.sky ? parseHex(theme.sky[0]) : null,
+    skyLow: theme.sky ? parseHex(theme.sky[1]) : null,
+    fog: parseHex(theme.fog),
+    falloff: theme.falloff,
+    ambient: theme.ambient,
+    floorLight: theme.floorLight ?? 0,
+    // The tiles are dark art (a cobble floor averages 54/255), so a theme lifts
+    // its light with a gain; without it the panel shows an unreadable murk.
+    gain: theme.gain ?? 1,
+  }));
+}
 
-  const fog = parseHex(theme.fog);
-  const falloff = theme.falloff;
-  const ambient = theme.ambient;
-  // The tiles are dark art (a cobble floor averages 54/255), so a theme lifts
-  // its light with a gain; without it the panel shows an unreadable murk.
-  const gain = theme.gain ?? 1;
+// A maze may hold several biomes side by side: `zones` maps every grid cell to
+// an index into `themes`, so a corridor can lead from a crypt into a crystal
+// cavern. Without `zones` the whole maze uses the first theme.
+export function renderFrame({
+  pixels,
+  width,
+  height,
+  maze,
+  camera,
+  themes,
+  theme,
+  zones,
+  textures,
+  sprites,
+}) {
+  const list = themes ?? (theme ? [theme] : []);
+  if (list.length === 0) return;
+  const info = themeInfo(list, textures);
+  const size = maze.size;
+  const zonesAt = (cellX, cellY) =>
+    zones && cellX >= 0 && cellY >= 0 && cellX < size && cellY < size
+      ? zones[cellY * size + cellX]
+      : 0;
+  const themeAt = (cellX, cellY) => info[Math.min(info.length - 1, zonesAt(cellX, cellY))];
   const horizonRow = clamp(Math.round(camera.horizon), 1, height - 1);
-  // The projection plane is one `proj` unit wide and `width` columns wide, so
-  // these are the per-row floor-casting steps for every row (depth p cancels
-  // out of the arithmetic, which is why they are hoisted).
   const halfProj = camera.proj * HALF;
-
-  // Sky: one gradient from the top row down to the horizon.
-  if (theme.sky) {
-    const zenith = parseHex(theme.sky[0]);
-    const low = parseHex(theme.sky[1]);
-    const span = Math.max(1, horizonRow - 1);
-    for (let row = 0; row < horizonRow; row++) {
-      const t = row / span;
-      const r = Math.round(zenith[0] + (low[0] - zenith[0]) * t);
-      const g = Math.round(zenith[1] + (low[1] - zenith[1]) * t);
-      const b = Math.round(zenith[2] + (low[2] - zenith[2]) * t);
-      let index = row * width * 4;
-      for (let column = 0; column < width; column++, index += 4) {
-        pixels[index] = r;
-        pixels[index + 1] = g;
-        pixels[index + 2] = b;
-        pixels[index + 3] = 255;
-      }
-    }
-  }
+  const base = info[0];
 
   // Floor and ceiling repeat the tile twice per cell: at one repeat the bottom
   // row shows a single tile across the whole screen and the floor reads as a
@@ -107,60 +117,79 @@ export function renderFrame({ pixels, width, height, maze, camera, theme, textur
   // the world point of its first pixel, and the point advances by a constant
   // step along the row. One texture repeat per world cell. An empty `ceiling`
   // means the theme has no ceiling texture: the caller's pixels stay there.
+  // Per row and per biome the light and fog terms are constant, so they are
+  // computed once per row instead of once per pixel.
+  const rowLight = new Float64Array(info.length);
+  const rowFog = new Float64Array(info.length);
+  const skyRow = new Uint8ClampedArray(info.length * 3);
   for (let row = 0; row < height; row++) {
     const up = row < horizonRow;
-    const source = up ? ceiling : floor;
-    if (!source) continue;
-
-    // Row depth in screen units; the ceiling mirrors the floor row below.
     const p = up ? horizonRow - row : row - horizonRow + HALF;
-    // Row distance in cells: a floor point `p` rows below the horizon at eye
-    // height 0.5 is `proj * 0.5 / p` cells away.
     const distance = halfProj / p;
-    // The row spans the camera plane at that distance, so the per-column step
-    // and the start point scale with the distance, not with the row index.
+    const fogMix = distance / (FOG_RANGE + distance);
+    const skyT = Math.min(1, Math.max(0, row / Math.max(1, horizonRow - 1)));
+    for (let i = 0; i < info.length; i++) {
+      const entry = info[i];
+      const atHorizon = up ? entry.ambient : entry.ambient + entry.floorLight;
+      rowLight[i] = clamp(
+        (1 / (1 + distance * entry.falloff)) * entry.gain,
+        atHorizon * entry.gain,
+        MAX_LIGHT,
+      );
+      rowFog[i] = fogMix;
+      if (entry.skyZenith) {
+        skyRow[i * 3] = entry.skyZenith[0] + (entry.skyLow[0] - entry.skyZenith[0]) * skyT;
+        skyRow[i * 3 + 1] = entry.skyZenith[1] + (entry.skyLow[1] - entry.skyZenith[1]) * skyT;
+        skyRow[i * 3 + 2] = entry.skyZenith[2] + (entry.skyLow[2] - entry.skyZenith[2]) * skyT;
+      }
+    }
+
     const stepX = (distance * camera.planeX * 2) / width;
     const stepY = (distance * camera.planeY * 2) / width;
     let worldX = camera.x + distance * (camera.dirX - camera.planeX);
     let worldY = camera.y + distance * (camera.dirY - camera.planeY);
-    // The plane sits on the horizon, so its brightness is the ambient; the
-    // floor gets a little more so near stone reads against the distance.
-    const atHorizon = up ? ambient : ambient + (theme.floorLight ?? 0);
-    const light = clamp((1 / (1 + distance * falloff)) * gain, atHorizon * gain, MAX_LIGHT);
-    // Fog grows with distance: nothing nearby, the fog colour at FOG_RANGE and
-    // beyond. (The inverse made every surface nearly pure fog two cells out.)
-    const fogMix = distance / (FOG_RANGE + distance);
-    const data = source.data;
 
     let index = row * width * 4;
     for (let column = 0; column < width; column++, index += 4) {
+      const entry = themeAt(Math.floor(worldX), Math.floor(worldY));
+      const ci = entry.skyZenith ? info.indexOf(entry) : 0;
+      const source = up ? entry.ceiling : entry.floor;
+      if (!source) {
+        // An open sky above this cell: the gradient replaces the ceiling tile.
+        if (up && entry.skyZenith) {
+          pixels[index] = skyRow[ci * 3];
+          pixels[index + 1] = skyRow[ci * 3 + 1];
+          pixels[index + 2] = skyRow[ci * 3 + 2];
+          pixels[index + 3] = 255;
+        } else if (up) {
+          pixels[index] = 0;
+          pixels[index + 1] = 0;
+          pixels[index + 2] = 0;
+          pixels[index + 3] = 255;
+        }
+        worldX += stepX;
+        worldY += stepY;
+        continue;
+      }
       writePixel(
         pixels,
         index,
-        data,
+        source.data,
         texelIndex(source, worldX * FLOOR_TILES, worldY * FLOOR_TILES),
-        light,
-        fog,
-        fogMix,
+        rowLight[ci],
+        entry.fog,
+        rowFog[ci],
       );
       worldX += stepX;
       worldY += stepY;
     }
   }
 
-  if (!wall) return;
-
-  const size = maze.size;
   const walls = maze.walls;
   const limit = size * 2;
-  const texWidth = wall.width;
-  const texHeight = wall.height;
-  const data = wall.data;
   // One distance per screen column, written below. A ray that leaves the grid
-  // without a hit stores 0: nothing can stand behind the far border. Sprites
-  // are hidden where a wall is nearer, which is only meaningful while the wall
-  // pass ran at all.
-  const depth = wall ? new Float64Array(width).fill(-1) : null;
+  // without a hit stores 0: nothing can stand behind the far border.
+  const depth = new Float64Array(width).fill(-1);
 
   // One DDA per column over the zero-thickness cell boundaries: the ray stops
   // at the first boundary whose wall bit is closed, and crosses an open one.
@@ -208,10 +237,10 @@ export function renderFrame({ pixels, width, height, maze, camera, theme, textur
     if (!hit) continue;
 
     distance = Math.max(1e-4, distance);
-    // The billboard pass compares against the ray distance, which is the view
-    // depth divided by the ray's cosine toward the view axis (the ray is not
-    // normalised, hence the length in the denominator).
-    depth[column] = distance;
+    // The billboard pass compares depths along the view axis; the wall pass
+    // measures along its ray, `distance` cells out along `dir + plane * cameraX`.
+    const rayLength = Math.hypot(rayX, rayY);
+    depth[column] = distance / rayLength;
     // Same vertical framing as the flat renderer: a wall is `wallHeight` cells
     // tall and centred on the horizon.
     const lineHeight = Math.max(1, Math.round((camera.proj * camera.wallHeight) / distance));
@@ -219,12 +248,22 @@ export function renderFrame({ pixels, width, height, maze, camera, theme, textur
     const end = Math.min(height, start + lineHeight);
     if (end <= start) continue;
 
+    // The wall belongs to the cell whose boundary it is, so a corridor can run
+    // from one biome into the next.
+    const entry = themeAt(cellX, cellY);
+    const wall = entry.wall;
+    if (!wall) continue;
+    const texWidth = wall.width;
+    const texHeight = wall.height;
     // u from the face's world coordinate along the wall, v from the position
     // inside the span: one texture repeat per cell and per wall height.
     const u = along - Math.floor(along);
     const light =
-      clamp((1 / (1 + distance * falloff)) * gain, ambient * gain, MAX_LIGHT) *
-      (vertical ? 1 : NS_LIGHT);
+      clamp(
+        (1 / (1 + distance * entry.falloff)) * entry.gain,
+        entry.ambient * entry.gain,
+        MAX_LIGHT,
+      ) * (vertical ? 1 : NS_LIGHT);
     const fogMix = distance / (FOG_RANGE + distance);
     const vStep = texHeight / lineHeight;
     let v = ((start - horizonRow) / lineHeight + HALF) * texHeight;
@@ -235,11 +274,22 @@ export function renderFrame({ pixels, width, height, maze, camera, theme, textur
     let index = (start * width + column) * 4;
     for (let row = start; row < end; row++, index += width * 4, v += vStep) {
       const texY = Math.min(texHeight - 1, Math.max(0, Math.floor(v)));
-      writePixel(pixels, index, data, (texY * texWidth + texX) * 4, light, fog, fogMix);
+      writePixel(pixels, index, wall.data, (texY * texWidth + texX) * 4, light, entry.fog, fogMix);
     }
   }
 
-  drawSprites({ pixels, width, height, maze, camera, theme, textures, sprites, depth });
+  drawSprites({
+    pixels,
+    width,
+    height,
+    maze,
+    camera,
+    info,
+    themeAt,
+    textures,
+    sprites,
+    depth,
+  });
 }
 
 // Texels below this alpha are holes; the rest are opaque, so a billboard pixel
@@ -255,20 +305,20 @@ const ALPHA_CUT = 128;
 // wide and `height` tall. The per-column z-buffer hides whatever wall stands in
 // front of any of its pixels, so a sprite in the camera's own cell disappears
 // as soon as the camera steps away from it and a wall takes the frame.
-function drawSprites({ pixels, width, height, camera, theme, textures, sprites, depth }) {
+function drawSprites({ pixels, width, height, camera, themeAt, textures, sprites, depth }) {
   if (!depth || !Array.isArray(sprites) || sprites.length === 0) return;
 
-  const fog = parseHex(theme.fog);
-  const falloff = theme.falloff;
-  const ambient = theme.ambient;
-  const gain = theme.gain ?? 1;
   const horizon = clamp(camera.horizon, 0, height);
   const frameColumn = width / 2;
   // The view axis and the camera plane are an orthonormal pair, so a world
   // offset projects onto them directly: `forward` is the distance along the
-  // view axis, `lateral` the offset across it (positive = screen right).
+  // view axis, `lateral` the offset across it (positive = screen right). The
+  // plane vector has length tan(fov / 2), hence the normalisation.
   const dirX = camera.dirX;
   const dirY = camera.dirY;
+  const planeX = camera.planeX;
+  const planeY = camera.planeY;
+  const planeLength = Math.hypot(planeX, planeY) || 1;
 
   // Sort a copy: the caller does not guarantee an order, and the nearer sprite
   // must overwrite the farther one where the two overlap.
@@ -288,7 +338,9 @@ function drawSprites({ pixels, width, height, camera, theme, textures, sprites, 
     const relY = sprite.y - camera.y;
     const forward = relX * dirX + relY * dirY;
     if (forward <= MIN_SPRITE_DISTANCE) continue;
-    const lateral = relY * dirX - relX * dirY;
+    // The camera plane is `plane` long, so the offset across it in screen units
+    // (`proj` columns per unit) is the dot product with the unit plane.
+    const lateral = (relX * planeX + relY * planeY) / planeLength;
     const plane = forward - QUARTER;
     if (plane <= MIN_SPRITE_DISTANCE) continue;
 
@@ -307,7 +359,13 @@ function drawSprites({ pixels, width, height, camera, theme, textures, sprites, 
     const rowTo = Math.min(height, Math.ceil(centreRow + halfRows));
     if (columnTo <= columnFrom || rowTo <= rowFrom) continue;
 
-    const light = clamp((1 / (1 + forward * falloff)) * gain, ambient * gain, MAX_LIGHT);
+    // A sprite is lit and fogged by the biome it stands in.
+    const entry = themeAt(Math.floor(sprite.x), Math.floor(sprite.y));
+    const light = clamp(
+      (1 / (1 + forward * entry.falloff)) * entry.gain,
+      entry.ambient * entry.gain,
+      MAX_LIGHT,
+    );
     const fogMix = forward / (FOG_RANGE + forward);
     const texWidth = texture.width;
     const texHeight = texture.height;
@@ -323,16 +381,11 @@ function drawSprites({ pixels, width, height, camera, theme, textures, sprites, 
         const texX = clamp(Math.floor(u), 0, texWidth - 1);
         const texel = (texY * texWidth + texX) * 4;
         if (texData[texel + 3] < ALPHA_CUT) continue;
-        // The z-buffer holds the wall's ray distance; the billboard's plane
-        // `forward` is a view depth, so its ray distance at this column is
-        // `plane / cosine` (the frame's rays fan out from the view axis).
-        if (depth[column] > 0) {
-          const rayX = dirX + camera.planeX * ((2 * (column + HALF)) / width - 1);
-          const rayY = dirY + camera.planeY * ((2 * (column + HALF)) / width - 1);
-          const cosine = (rayX * dirX + rayY * dirY) / Math.hypot(rayX, rayY);
-          if (depth[column] < plane / cosine) continue;
-        }
-        writePixel(pixels, index, texData, texel, light, fog, fogMix);
+        // The z-buffer holds the wall's depth along the view axis, the same
+        // measure as the billboard's own plane.
+        const depthAt = depth[column];
+        if (depthAt > 0 && depthAt < plane) continue;
+        writePixel(pixels, index, texData, texel, light, entry.fog, fogMix);
       }
       index += (width - (columnTo - columnFrom)) * 4;
     }

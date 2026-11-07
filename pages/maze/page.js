@@ -8,7 +8,7 @@ import { createCanvas } from 'canvas';
 import { definePage } from '#pages/page-kit.js';
 import { resolution, context } from '#core/canvas.js';
 import { generateMaze, mulberry32, isWalkable, isOpen } from './maze.js';
-import { THEMES, pickTheme } from './themes.js';
+import { THEMES, assignZones } from './themes.js';
 import { placeSprites, stepMonsters, propTextures, monsterTextures } from './sprites.js';
 import { renderFrame } from './render.js';
 
@@ -55,6 +55,10 @@ const state = {
   heading: DIR_ANGLE[EAST],
   turn: null,
   theme: THEMES[0],
+  // Per-cell biome index and the biomes this maze uses (see themes.js).
+  zones: null,
+  themes: [THEMES[0]],
+  maxZones: 3,
   props: [],
   monsters: [],
   // Seeded from the maze seed, so the same maze always dresses the same way.
@@ -80,21 +84,35 @@ function resetCamera() {
 
 function regenerate(seed, themeName, log) {
   state.maze = generateMaze({ size: state.size, seed });
-  // The theme is picked from the maze's own seeded random, so the same seed
-  // always yields the same biome; a theme name in the settings forces it.
-  state.theme = pickTheme(themeName, mulberry32(state.maze.seed));
-  resetCamera();
-  // Placement is part of the maze, not of the frame: props and monsters are
-  // seeded from the maze seed and only re-drawn when a new maze is generated.
+  // Biomes are part of the maze, not of the frame: the zones are seeded from
+  // the maze seed, so the same seed always yields the same map. A theme name in
+  // the settings forces one biome on the whole maze.
   state.random = mulberry32((state.maze.seed ^ 0x5bd1e995) >>> 0);
-  const placed = placeSprites({ maze: state.maze, theme: state.theme, random: state.random });
+  const { zones, themes } = assignZones({
+    maze: state.maze,
+    themeName,
+    random: state.random,
+    maxZones: number(state.maxZones, 3),
+  });
+  state.zones = zones;
+  state.themes = themes;
+  state.theme = themes[0];
+  resetCamera();
+  const zoneTheme = (x, y) => state.themes[state.zones[y * state.maze.size + x]] ?? state.themes[0];
+  const placed = placeSprites({
+    maze: state.maze,
+    theme: state.theme,
+    themeAt: zoneTheme,
+    random: state.random,
+  });
   state.props = placed.props;
   state.monsters = placed.monsters;
-  if (log) log.info(`maze ${state.maze.seed} ${state.theme.name}`);
   if (log) {
+    const names = state.themes.map((theme) => theme.name).join(', ');
     const props = state.props.map((prop) => assetName(prop.texture)).join(', ');
     const monsters = state.monsters.map((monster) => assetName(monster.texture)).join(', ');
-    log.info(`sprites ${state.theme.name}: ${state.props.length} props [${props}], monsters [${monsters}]`);
+    log.info(`maze ${state.maze.seed} zones [${names}]`);
+    log.info(`sprites: ${state.props.length} props [${props}], monsters [${monsters}]`);
   }
 }
 
@@ -261,7 +279,8 @@ function drawScene() {
       proj: PROJ,
       wallHeight: WALL_HEIGHT,
     },
-    theme: state.theme,
+    themes: state.themes,
+    zones: state.zones,
     textures,
     sprites: spriteList,
   });
@@ -354,7 +373,8 @@ function isOpaque(data) {
 export default definePage(import.meta.url, {
   defaults: {
     size: 11,
-    speed: 1.5,
+    speed: 0.8,
+    maxZones: 3,
     seed: 0,
     horizon: 32,
     theme: 'auto',
@@ -362,7 +382,7 @@ export default definePage(import.meta.url, {
 
   setup({ settings, assets, store, log }) {
     state.size = number(settings.size, 11);
-    state.speed = number(settings.speed, 1.5);
+    state.speed = number(settings.speed, 0.8);
     state.horizon = number(settings.horizon, 32);
     // The context allocates the ImageData; its `.data` is what the renderer fills.
     imageData = context.createImageData(resolution.x, resolution.y);
@@ -378,8 +398,9 @@ export default definePage(import.meta.url, {
 
   async render({ settings, store, action, framerate, log }) {
     // Settings are re-read every frame: a capture run edits config.yaml.
-    state.speed = number(settings.speed, 1.5);
+    state.speed = number(settings.speed, 0.8);
     state.horizon = number(settings.horizon, 32);
+    state.maxZones = number(settings.maxZones, 3);
     const themeName = String(settings.theme ?? 'auto');
 
     if (action === 'select') {

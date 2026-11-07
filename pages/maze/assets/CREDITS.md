@@ -9,9 +9,9 @@ No attribution is required; this file is the courtesy notice.
 
 | directory | files | origin |
 | --- | --- | --- |
-| `walls/` | `brick_dark`, `brick_brown`, `crystal`, `volcanic`, `sandstone`, `marble`, `lair` | `dc-dngn/wall/` |
-| `floors/` | `cobble`, `dirt`, `crystal`, `sand`, `ice`, `grass`, `bog` | `dc-dngn/floor/` |
-| `sprites/` | `goblin`, `orc`, `gnoll`, `jelly`, `bat`, `rat` | `dc-mon/` |
+| `walls/` | `brick_dark`, `crystal`, `volcanic` | `dc-dngn/wall/` |
+| `floors/` | `cobble`, `dirt`, `crystal`, `grass` | `dc-dngn/floor/` |
+| `sprites/` | `goblin`, `orc`, `gnoll`, `jelly`, `bat` | `dc-mon/` |
 | `props/` | `door`, `door_open`, `statue`, `fountain`, `column`, `stairs`, `tree` | `dc-dngn/`, `dc-dngn/gateways/` |
 
 `walls/hedge.png` is generated in-repo from `floors/grass.png` (darkened and

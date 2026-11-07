@@ -24,8 +24,10 @@ const DIR_Y = [-1, 0, 1, 0];
 const OPPOSITE = [SOUTH, WEST, NORTH, EAST];
 
 // Speeds in cells per second, the chase trigger and its stop distance.
-const WALK_SPEED = 0.55;
-const CHASE_SPEED = 1.1;
+// Slower than the camera walks (0.8 cells/s): a monster that overtakes the
+// walker looks like a bug, and at 5 fps every extra cell per second is a jump.
+const WALK_SPEED = 0.3;
+const CHASE_SPEED = 0.6;
 const SIGHT = 4;
 const STOP = 1.4;
 // Share of the wander decisions that keep going straight instead of turning.
@@ -109,8 +111,11 @@ function inLineOfSight(maze, fromX, fromY, toX, toY) {
 // Props at every dead end, the theme's start prop on the start cell and one
 // `stairs` on a random far cell. Never a prop in a straight corridor, and never
 // in the start cell except the start prop.
-export function placeSprites({ maze, theme, random }) {
+export function placeSprites({ maze, theme, themeAt, random }) {
   const pick = typeof random === 'function' ? random : () => 0.5;
+  // A maze can hold several biomes, so the theme of the cell decides what is
+  // placed there; without `themeAt` the whole maze uses `theme`.
+  const themeOf = typeof themeAt === 'function' ? themeAt : () => theme;
   const props = [];
   const deadEnds = [];
 
@@ -121,18 +126,19 @@ export function placeSprites({ maze, theme, random }) {
     }
   }
 
-  const pool = propTextures(theme).filter((key) => key !== theme.startProp);
-  const choices = pool.length > 0 ? pool : [theme.startProp];
   const taken = new Set([START.y * maze.size + START.x]);
 
   for (const { x, y } of deadEnds) {
     if (x === START.x && y === START.y) continue;
+    const cellTheme = themeOf(x, y);
+    const pool = propTextures(cellTheme).filter((key) => key !== cellTheme.startProp);
+    const choices = pool.length > 0 ? pool : [cellTheme.startProp];
     const texture = choices[Math.floor(pick() * choices.length)];
     props.push(makeProp(texture, x, y));
     taken.add(y * maze.size + x);
   }
 
-  props.push(makeProp(theme.startProp, START.x, START.y));
+  props.push(makeProp(themeOf(START.x, START.y).startProp, START.x, START.y));
 
   // The stairs go somewhere far: at least half the grid away from the start
   // and not onto a cell that already carries a prop.
@@ -153,7 +159,14 @@ export function placeSprites({ maze, theme, random }) {
   // One monster per theme key, each on its own cell at least MIN_SPAWN away
   // from the start. A second pass drops the "not on a prop" filter rather than
   // leaving a cramped maze without its monsters.
-  const monsterKeys = monsterTextures(theme);
+  // A monster spawns in a biome that actually lists it.
+  const monsterKeys = [];
+  for (const cellTheme of new Set(deadEnds.map(({ x, y }) => themeOf(x, y)))) {
+    for (const key of monsterTextures(cellTheme)) {
+      if (!monsterKeys.includes(key)) monsterKeys.push(key);
+    }
+  }
+  if (monsterKeys.length === 0) monsterKeys.push(...monsterTextures(themeOf(START.x, START.y)));
   const spawns = [];
   for (let pass = 0; pass < 2 && spawns.length < monsterKeys.length; pass++) {
     const used = new Set(spawns.map((spawn) => spawn.y * maze.size + spawn.x));

@@ -8,7 +8,9 @@ order: 4
 framerate: 5
 background: true
 settings:
-  size: 11     # odd cell grid dimension (border ring stays solid)
-  speed: 1.5   # walking speed, cells per second
-  seed: 0      # 0 means "random at generation time"
-  horizon: 32  # screen row the horizon sits on
+  size: 11       # odd cell grid dimension (border ring stays solid)
+  speed: 0.8     # walking speed, cells per second (5 fps: keep it under ~1)
+  seed: 0        # 0 means "random at generation time"
+  horizon: 32    # screen row the horizon sits on
+  maxZones: 3    # biomes per maze, 2..3; each zone gets a different one
+  theme: auto    # auto = one biome per zone, or a theme name for the whole maze

@@ -164,7 +164,12 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
 - **The rotation order is part of the product**: `gifs` 0, `clock` 1, `weather` 2, `temps` 3,
   `maze` 4.
 - **`maze` runs at 5 fps and that is its maximum** — a faster page only competes with the
-  panel's own frame budget; do not raise it.
+  panel's own frame budget; do not raise it. Keep the walking speed under ~1 cell/s for the same
+  reason: at 5 fps every extra cell per second is a visible jump.
+- **The maze biomes are zones, not one per maze.** `assignZones()` in `themes.js` splits the grid
+  into 2-3 contiguous biomes by corridor distance, and the renderer resolves the biome per cell (so
+  a corridor can lead from a crypt into a crystal cavern). There are four biomes on purpose: more
+  than that is not distinguishable at 64x64.
 - **`maze` is the one page that writes its own frame.** `pages/maze/render.js` is a per-pixel
   raycaster (texture-mapped walls, floor casting, sprite billboards against a per-column z-buffer);
   `themes.js` is the biome table, `sprites.js` the prop and monster placement, and the walk/camera
