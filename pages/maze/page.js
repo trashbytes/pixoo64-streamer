@@ -9,7 +9,7 @@ import { resolution, drawBox } from '#core/canvas.js';
 import { generateMaze, isWalkable, isOpen } from './maze.js';
 
 // Turn duration in seconds (dt is in seconds).
-const TURN_SECONDS = 0.18;
+const TURN_SECONDS = 0.4;
 // A stalled loop must not teleport the camera through a wall.
 const MAX_STEP = 0.5;
 const FOV = (66 * Math.PI) / 180;
@@ -143,18 +143,25 @@ function chooseExit(x, y, forward) {
   return back;
 }
 
+// Advances a turn in flight. Returns true when it finished, which means the
+// caller may use the rest of the frame's time.
+function advanceTurn(dt) {
+  state.turn.t += dt;
+  const progress = Math.min(1, state.turn.t / TURN_SECONDS);
+  if (progress >= 1) {
+    finishTurn();
+    return true;
+  }
+  const delta = angleDelta(state.turn.from, state.turn.to);
+  state.heading = state.turn.from + delta * progress;
+  return false;
+}
+
 // One motion tick: turn in place first, then walk to the next cell centre and
 // choose the exit there.
 function move(dt) {
   if (state.turn) {
-    state.turn.t += dt;
-    const progress = Math.min(1, state.turn.t / TURN_SECONDS);
-    if (progress >= 1) {
-      finishTurn();
-      return;
-    }
-    const delta = angleDelta(state.turn.from, state.turn.to);
-    state.heading = state.turn.from + delta * progress;
+    advanceTurn(dt);
     return;
   }
 
@@ -164,8 +171,9 @@ function move(dt) {
   const pos = horizontal ? state.x : state.y;
   const target = centreAhead(pos, step);
   const remaining = Math.min(MAX_STEP, state.speed * dt);
+  const distance = Math.abs(target - pos);
 
-  if (Math.abs(target - pos) > remaining) {
+  if (distance > remaining) {
     if (horizontal) state.x = pos + step * remaining;
     else state.y = pos + step * remaining;
     return;
@@ -183,7 +191,13 @@ function move(dt) {
     regenerate(state.maze.seed);
     return;
   }
-  if (next !== forward) startTurn(next);
+  // Start the turn with the leftover slice of this frame: otherwise the frame
+  // that arrives at a junction is still drawn facing the closed wall, which is
+  // a flat grey screen on the panel.
+  if (next !== forward) {
+    startTurn(next);
+    advanceTurn(Math.max(0, dt - distance / state.speed));
+  }
 }
 
 // DDA over the cell grid. The maze walls are zero-thickness cell boundaries,
