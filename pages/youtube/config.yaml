@@ -1,0 +1,43 @@
+# "YouTube" page: streams one item of a playlist to the panel, cropped to a
+# centred square and downscaled to 64x64 by ffmpeg. yt-dlp resolves the stream
+# URL, ffmpeg decodes it (one child process per item), and the frames are blitted
+# straight onto the canvas. Both tools must exist on the host:
+#
+#   apt-get install -y --no-install-recommends ffmpeg
+#   curl -fsSL -o /usr/local/bin/yt-dlp \
+#     https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp
+#   chmod +x /usr/local/bin/yt-dlp
+#
+# Not part of the automatic rotation — the page runs only when it is paged to
+# (or listed in display.rotation.only). Playback pauses itself when the page is
+# left, so it costs nothing while another page is shown.
+enabled: true
+order: 5
+# The decoder is pinned to the page frame rate: one HTTP frame per tick is the
+# panel's budget, and a different value here also changes the ffmpeg output.
+framerate: 5
+# The video frame covers the whole panel, so the shared GIF background would be
+# drawn and then painted over.
+background: false
+settings:
+  playlist: 'https://www.youtube.com/playlist?list=PLA0clPgHHxbY'
+  mode: square    # square = centred square crop (fills the panel); fit = whole
+                  # frame with black bars above and below
+  focusX: 0.5     # 0 = keep the left edge of the square crop, 1 = the right edge
+  contrast: 1.1   # a little lift: LED panels show raw video washed out
+  saturation: 1.2
+  brightness: 0
+  format: ''      # empty = bv*[height<=360][vcodec^=avc1] with fallbacks
+  ytDlp: yt-dlp
+  ffmpeg: ffmpeg
+  jsRuntime: node # yt-dlp needs a JS runtime for YouTube's player
+  shuffle: false
+  repeat: true
+  showTitle: true # item title for the first seconds of every video
+  titleMs: 2500
+  idleTimeout: 5000  # pause playback when the page has not been rendered this long
+  retryDelay: 5000   # wait before retrying a failed item
+  maxRetries: 2      # attempts per item before stepping to the next one
+  resume: true       # continue at the saved playlist position after a restart
+  refreshHours: 6    # re-read the playlist after this long
+  threads: 2         # ffmpeg decoder threads; the host has 2 vCPUs

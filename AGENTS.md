@@ -162,7 +162,7 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
 - **`store.set()` rewrites the whole state file** — call it on an action or a slow timer,
   never once per frame.
 - **The rotation order is part of the product**: `gifs` 0, `clock` 1, `weather` 2, `temps` 3,
-  `maze` 4.
+  `maze` 4, `youtube` 5.
 - **`maze` runs at 5 fps and that is its maximum** — a faster page only competes with the
   panel's own frame budget; do not raise it. Keep the walking speed under ~1 cell/s for the same
   reason: at 5 fps every extra cell per second is a visible jump.
@@ -204,6 +204,18 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   raycaster (texture-mapped walls, floor casting, sprite billboards against a per-column z-buffer);
   `themes.js` is the biome table, `sprites.js` the wall decor and monster placement, and the walk/camera
   state stays in `page.js`. The renderer is a pure function of its arguments — keep it that way.
+- **`youtube` needs two host binaries that are not npm dependencies.** `ffmpeg` and a
+  current `yt-dlp` must exist on the host that runs the app (`pages/youtube/config.yaml`
+  carries the install lines). yt-dlp breaks whenever YouTube changes the player, so the
+  binary is a standalone `yt-dlp` in `/usr/local/bin` that can `-U` itself — never the
+  Debian package, which lags by months. Without a playlist URL the page is inert and dark.
+- **`youtube` decodes with one ffmpeg child per item and `-re` is mandatory.** Without
+  `-re` ffmpeg drains the whole file in seconds and the panel jumps to the end; the ffmpeg
+  output rate is pinned to the page `framerate` (5), so raising the framerate also raises
+  the decode work. Decoding is paused by an idle watchdog when the page has not been
+  rendered for `idleTimeout`, which is what keeps a page that is merely paged over from
+  burning a vCPU — and the resume position (item + seconds) lives in the page store, so a
+  restart continues where it stopped.
 - **The maze art is CC0 and credits live next to it.** `pages/maze/assets/` holds the wall, floor,
   sprite and prop tiles from the Dungeon Crawl 32x32 set; `pages/maze/assets/CREDITS.md` is the
   courtesy notice and `walls/hedge.png` is generated in-repo from `floors/grass.png`. Do not add
