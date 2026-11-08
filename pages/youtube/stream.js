@@ -45,6 +45,7 @@ export function buildFilter({
   saturation = 1,
   brightness = 0,
   scaler = 'area',
+  sharpen = 0,
 } = {}) {
   const flags = SCALERS.has(scaler) ? scaler : 'area';
   const parts = [`fps=${number(fps, 5)}`];
@@ -61,6 +62,13 @@ export function buildFilter({
     );
     parts.push(`scale=${WIDTH}:${HEIGHT}:flags=${flags}`);
   }
+  // Sharpening happens at panel size, where the box average has just smoothed
+  // the micro-contrast away, and before the eq so the contrast lift is not
+  // sharpened twice. cas is contrast-adaptive: it leaves hard edges alone (a
+  // black/white step stays a step, measured: one level of undershoot), while
+  // `unsharp` overshoots 20 levels on the same edge and rings.
+  const strength = Math.min(1, Math.max(0, number(sharpen, 0)));
+  if (strength > 0) parts.push(`cas=strength=${strength.toFixed(2)}`);
   if (contrast !== 1 || saturation !== 1 || brightness !== 0) {
     parts.push(
       `eq=contrast=${number(contrast, 1)}:saturation=${number(saturation, 1)}:brightness=${number(brightness, 0)}`,
@@ -95,6 +103,7 @@ function normalize(settings) {
     jsRuntime: settings.jsRuntime === null ? '' : (settings.jsRuntime ?? 'node'),
     mode: settings.mode === 'fit' ? 'fit' : 'square',
     scaler: SCALERS.has(settings.scaler) ? settings.scaler : 'area',
+    sharpen: Math.min(1, Math.max(0, number(settings.sharpen, 0.3))),
     focusX: clamp01(settings.focusX ?? 0.5),
     contrast: number(settings.contrast, 1),
     saturation: number(settings.saturation, 1),
@@ -423,6 +432,7 @@ export function createYouTubeStream({ settings, store, log }) {
         fps,
         mode: cfg.mode,
         scaler: cfg.scaler,
+        sharpen: cfg.sharpen,
         focusX: cfg.focusX,
         contrast: cfg.contrast,
         saturation: cfg.saturation,

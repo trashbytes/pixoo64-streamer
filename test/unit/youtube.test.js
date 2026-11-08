@@ -42,6 +42,19 @@ test('buildFilter clamps the focus and switches to letterboxing', () => {
   assert.match(buildFilter({ focusX: -3 }), /\*0\.000'/);
 });
 
+test('buildFilter adds a contrast-adaptive sharpen only when asked', () => {
+  assert.doesNotMatch(buildFilter({}), /cas=/);
+  assert.match(buildFilter({ sharpen: 0.3 }), /,cas=strength=0\.30/);
+  // Off and nonsense stay off; the range is clamped to 0..1.
+  assert.doesNotMatch(buildFilter({ sharpen: 0 }), /cas=/);
+  assert.match(buildFilter({ sharpen: 9 }), /cas=strength=1\.00/);
+  // Sharpening sits at panel size, before the eq, never before the downscale.
+  assert.match(
+    buildFilter({ sharpen: 0.3, contrast: 1.1 }),
+    /scale=64:64:flags=area,cas=strength=0\.30,eq=/,
+  );
+});
+
 test('parsePlaylistOutput keeps ids and titles and drops junk', () => {
   const items = parsePlaylistOutput(
     [

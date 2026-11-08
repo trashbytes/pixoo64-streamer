@@ -278,8 +278,15 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   `neighbor` samples one source pixel per LED (hard pixel edges, the pixel look).
   `buildFilter()` falls back to `area` for anything else. bicubic, spline, lanczos
   and sinc overshoot at edges, and on a 64px panel that overshoot is a visible halo —
-  do not "improve" the sharpness by adding them, and never add a sharpen filter to
-  compensate.
+  do not "improve" the sharpness by adding them.
+- **The only sharpener is `cas`, applied after the downscale.** `sharpen` (0 = off,
+  default 0.3) puts `cas=strength=…` between `scale` and `eq`. It is
+  contrast-adaptive, so a hard step stays hard: on a grey/white edge the undershoot
+  is one level, and on real content the 99th percentile deviates 7 levels from the
+  unsharpened frame, while `unsharp=5:5:0.5` pushes that same edge 20 levels down and
+  rings. 0.2–0.5 is the usable range — above that a 64px picture looks etched. Never
+  sharpen before the downscale: that amplifies detail which is about to be averaged
+  away, and it costs a full-resolution pass.
 - **`youtube` re-reads the playlist on every video change.** The automatic advance, a
   knob step (`left`/`right`) and the step after a failed item all run
   `yt-dlp --flat-playlist` before the step, so a video added to the playlist is not
