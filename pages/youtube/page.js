@@ -2,16 +2,17 @@ import { definePage } from '#pages/page-kit.js';
 import { drawAsset, renderText } from '#core/canvas.js';
 import { createYouTubeStream } from './stream.js';
 
-// One stream per page instance, keyed by the page's own store object: the app
-// creates exactly one store per page per process, so two apps in one test
-// process never share a decoder.
+// One stream per page instance. The cache is keyed by `settings`: the loader
+// builds that object once per page, while the render context's `store` and
+// `log` are new objects on every frame (keying on them would spawn a decoder
+// and a watchdog per frame).
 const streams = new WeakMap();
 
 function streamFor({ settings, store, log }) {
-  let stream = streams.get(store);
+  let stream = streams.get(settings);
   if (!stream) {
     stream = createYouTubeStream({ settings, store, log });
-    streams.set(store, stream);
+    streams.set(settings, stream);
   }
   return stream;
 }
