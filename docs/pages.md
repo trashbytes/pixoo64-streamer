@@ -302,7 +302,11 @@ The background registry holds the selectable background GIFs. It is owned by the
 core (`core/background.js`) but **populated by a page, never by the core**. In
 this repository the `gifs` page is the only page that registers backgrounds: its
 `setup` registers every `.gif` under `pages/gifs/assets/backgrounds/`, in sorted
-order.
+order. A background is **64x64 at the panel's frame rate**, because the page
+steps one frame per rendered frame; `scripts/gif-to-panel.js <file.gif> [name]`
+does the conversion (5 fps, one palette for the whole clip, no dithering, and
+`neighbor` when the source is a whole multiple of 64 — every 5th pixel, the grid
+the art was drawn on — otherwise the box average) and writes into that directory.
 
 Who does what:
 

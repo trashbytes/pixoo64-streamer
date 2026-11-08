@@ -14,6 +14,8 @@ npm install
 npm start                        # the app; server on http://0.0.0.0:5000/ by default
 npm test                         # node --test 'test/**/*.test.js'
 node scripts/capture.js --port 5010 --frames 5 --out tmp/frames   # PNG snapshots of the stream
+node scripts/gif-to-panel.js in.gif name --out pages/gifs/assets/backgrounds
+                                 # 64x64, 5 fps panel background from any GIF
 cp config.example.yaml config.yaml
 cp .env.example .env
 cp -r pages/_template pages/my-page   # start a new page
