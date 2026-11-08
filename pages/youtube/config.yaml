@@ -26,10 +26,10 @@ settings:
   playlist: 'https://www.youtube.com/playlist?list=PLA0clPgHHxbY'
   mode: square    # square = centred square crop (fills the panel); fit = whole
                   # frame with black bars above and below
-  scaler: neighbor # downscale kernel, and the only real choice: neighbor takes
-                  # one source pixel per LED (hard pixel edges, no kernel, so no
-                  # halo or ringing; some aliasing on thin lines), area averages a
-                  # box (alias-free but soft). bicubic/spline/lanczos all ring.
+  scaler: area     # downscale kernel and the only real choice: area averages a
+                  # box of source pixels (alias-free, slightly soft), neighbor
+                  # takes one source pixel per LED (hard pixel edges, some
+                  # aliasing). bicubic/spline/lanczos all ring.
   focusX: 0.5     # 0 = keep the left edge of the square crop, 1 = the right edge
   contrast: 1.1   # a little lift: LED panels show raw video washed out
   saturation: 1.2
@@ -47,5 +47,6 @@ settings:
   retryDelay: 5000   # wait before retrying a failed item
   maxRetries: 2      # attempts per item before stepping to the next one
   resume: true       # continue at the saved playlist position after a restart
-  refreshHours: 6    # re-read the playlist after this long
+  refreshHours: 6    # how long a stored playlist may be reused at boot; every
+                     # change of the video re-reads it anyway
   threads: 2         # ffmpeg decoder threads; the host has 2 vCPUs

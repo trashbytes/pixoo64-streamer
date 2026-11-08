@@ -97,7 +97,8 @@ export default definePage(import.meta.url, {
 
     // left/right step the playlist, select toggles autoplay (run the playlist
     // through, or repeat the current video) — the gifs vocabulary, one level
-    // down.
+    // down. A step re-reads the playlist first (stream.js), so an item added or
+    // removed on YouTube is honoured on the very next video.
     if (action === 'left') stream.previous();
     else if (action === 'right') stream.next();
     else if (action === 'select') {

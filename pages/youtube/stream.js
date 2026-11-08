@@ -13,11 +13,11 @@ const HEIGHT = 64;
 const FRAME_BYTES = WIDTH * HEIGHT * 3;
 const WATCHDOG_MS = 1000;
 
-// Downscale kernels that cannot ring: `neighbor` takes one source pixel per LED
-// (hard pixel edges, some aliasing) and `area` averages a box (alias-free but
-// soft). Every sharper kernel in swscale — bicubic, spline, lanczos, sinc —
-// overshoots at edges, which on a 64px panel shows as halos. There is no third
-// option: sharpness without ringing is sampling, not filtering.
+// Downscale kernels that cannot ring: `area` averages a box (alias-free but
+// soft, the default) and `neighbor` takes one source pixel per LED (hard pixel
+// edges, some aliasing). Every sharper kernel in swscale — bicubic, spline,
+// lanczos, sinc — overshoots at edges, which on a 64px panel shows as halos.
+// There is no third option: sharpness without ringing is sampling, not filtering.
 const SCALERS = new Set(['area', 'neighbor']);
 
 function clamp01(value) {
@@ -44,9 +44,9 @@ export function buildFilter({
   contrast = 1,
   saturation = 1,
   brightness = 0,
-  scaler = 'neighbor',
+  scaler = 'area',
 } = {}) {
-  const flags = SCALERS.has(scaler) ? scaler : 'neighbor';
+  const flags = SCALERS.has(scaler) ? scaler : 'area';
   const parts = [`fps=${number(fps, 5)}`];
   if (mode === 'fit') {
     parts.push(
@@ -94,7 +94,7 @@ function normalize(settings) {
       'bv*[height<=360][vcodec^=avc1]/bv*[height<=360]/b[height<=360]',
     jsRuntime: settings.jsRuntime === null ? '' : (settings.jsRuntime ?? 'node'),
     mode: settings.mode === 'fit' ? 'fit' : 'square',
-    scaler: SCALERS.has(settings.scaler) ? settings.scaler : 'neighbor',
+    scaler: SCALERS.has(settings.scaler) ? settings.scaler : 'area',
     focusX: clamp01(settings.focusX ?? 0.5),
     contrast: number(settings.contrast, 1),
     saturation: number(settings.saturation, 1),
@@ -118,6 +118,33 @@ function shuffle(list) {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
+}
+
+// The list can change under the index: an item added above the current one
+// shifts it down, a removed one pulls its successors up. The current video is
+// therefore re-found by id, so a step is always taken from the item that just
+// stopped. If that item itself was removed, its successor now sits in the same
+// slot, which is where the step should start.
+export function reindex(previous, index, list) {
+  const current = previous[index];
+  if (current) {
+    const found = list.findIndex((item) => item.id === current.id);
+    if (found !== -1) return found;
+  }
+  return Math.min(Math.max(index, 0), list.length - 1);
+}
+
+// A shuffled rotation keeps its own order: survivors stay where they were and
+// an item that was added since the last read is dropped in at a random position,
+// so a re-read neither restarts the rotation nor plays an item twice.
+function mergeShuffle(previous, list) {
+  const known = new Set(list.map((item) => item.id));
+  const merged = previous.filter((item) => known.has(item.id));
+  for (const item of shuffle(list)) {
+    if (merged.some((entry) => entry.id === item.id)) continue;
+    merged.splice(Math.floor(Math.random() * (merged.length + 1)), 0, item);
+  }
+  return merged;
 }
 
 export function createYouTubeStream({ settings, store, log }) {
@@ -263,6 +290,42 @@ export function createYouTubeStream({ settings, store, log }) {
     });
   }
 
+  // One flat read of the playlist. Returns null on failure so the caller can
+  // keep the list it already has instead of going dark.
+  async function fetchPlaylist() {
+    const args = [
+      '--flat-playlist',
+      '--no-warnings',
+      '--ignore-errors',
+      '--print',
+      '%(id)s|||%(title)s',
+      cfg.playlist,
+    ];
+    try {
+      const list = parsePlaylistOutput(await run(cfg.ytDlp, args, 60000));
+      if (list.length === 0) throw new Error('playlist is empty');
+      return list;
+    } catch (error) {
+      log.warn(`playlist fetch failed: ${error?.message ?? error}`);
+      return null;
+    }
+  }
+
+  async function rememberPlaylist() {
+    try {
+      await store.set('playlist', {
+        url: cfg.playlist,
+        items,
+        fetchedAt: Date.now(),
+      });
+    } catch (error) {
+      log.warn(`could not save the playlist: ${error?.message ?? error}`);
+    }
+  }
+
+  // Boot only. The stored list saves the first yt-dlp call after a restart; it
+  // is never trusted as the current list, because every item change re-reads it
+  // (see refreshPlaylist).
   async function ensurePlaylist() {
     const cached = store.get('playlist', null);
     const fresh =
@@ -276,31 +339,27 @@ export function createYouTubeStream({ settings, store, log }) {
     }
 
     phase = 'loading playlist';
-    try {
-      const args = [
-        '--flat-playlist',
-        '--no-warnings',
-        '--ignore-errors',
-        '--print',
-        '%(id)s|||%(title)s',
-        cfg.playlist,
-      ];
-      const stdout = await run(cfg.ytDlp, args, 60000);
-      let list = parsePlaylistOutput(stdout);
-      if (list.length === 0) throw new Error('playlist is empty');
-      if (cfg.shuffle) list = shuffle(list);
-      items = list;
-      await store.set('playlist', {
-        url: cfg.playlist,
-        items,
-        fetchedAt: Date.now(),
-      });
-      log.info(`playlist resolved: ${items.length} item(s)`);
-      return true;
-    } catch (error) {
-      log.warn(`playlist fetch failed: ${error?.message ?? error}`);
-      return false;
-    }
+    const list = await fetchPlaylist();
+    if (!list) return false;
+    items = cfg.shuffle ? shuffle(list) : list;
+    log.info(`playlist resolved: ${items.length} item(s)`);
+    await rememberPlaylist();
+    return true;
+  }
+
+  // Every change of the video re-reads the playlist, so an item added since the
+  // last read is not skipped and a removed one is not played. The index is
+  // re-found by id, and a failed read keeps the old list — the panel keeps
+  // playing rather than stopping to refresh.
+  async function refreshPlaylist() {
+    const previous = items;
+    const previousIndex = index;
+    const list = await fetchPlaylist();
+    if (!list) return;
+    items = cfg.shuffle ? mergeShuffle(previous, list) : list;
+    index = reindex(previous, previousIndex, items);
+    log.info(`playlist re-read: ${items.length} item(s)`);
+    await rememberPlaylist();
   }
 
   const URL_TTL = 30 * 60 * 1000;
@@ -471,20 +530,20 @@ export function createYouTubeStream({ settings, store, log }) {
   }
 
   // What follows the natural end of an item: the next one while autoplay is on,
-  // otherwise the same video from the start.
-  function afterEnd() {
+  // otherwise the same video from the start. Only a real change re-reads the
+  // playlist — a repeat is still the same item.
+  async function afterEnd() {
     if (!autoplay) {
       positionBase = 0;
       lastPosition = 0;
       attempts = 0;
       return true;
     }
+    await refreshPlaylist();
     return advance();
   }
 
   async function loop() {
-    applySkip();
-
     while (running) {
       if (items.length === 0) {
         if (!(await ensurePlaylist())) {
@@ -492,6 +551,14 @@ export function createYouTubeStream({ settings, store, log }) {
           await sleep(Math.max(cfg.retryDelay, 10000));
           continue;
         }
+      }
+
+      // A step (knob) re-reads the playlist before it is applied, whether the
+      // stream was running or had been paused by the idle watchdog.
+      if (skip !== 0) {
+        await refreshPlaylist();
+        if (!running) break;
+        applySkip();
       }
       applyResume();
 
@@ -507,6 +574,7 @@ export function createYouTubeStream({ settings, store, log }) {
 
       if (!url) {
         if (exhausted()) {
+          await refreshPlaylist();
           if (!advance()) break;
         }
         await sleep(cfg.retryDelay);
@@ -520,14 +588,13 @@ export function createYouTubeStream({ settings, store, log }) {
       const result = await play(url, positionBase);
       lastPosition = result.position;
       if (!running) break;
-      if (skip !== 0) {
-        applySkip();
-        continue;
-      }
+      // The knob already marked a step; the loop top re-reads the playlist and
+      // applies it.
+      if (skip !== 0) continue;
 
       if (result.code === 0) {
         attempts = 0;
-        if (!afterEnd()) break;
+        if (!(await afterEnd())) break;
         continue;
       }
 
@@ -537,6 +604,7 @@ export function createYouTubeStream({ settings, store, log }) {
       // A stale or throttled URL is the usual cause: resolve again next time.
       urlCache = null;
       if (exhausted()) {
+        await refreshPlaylist();
         if (!advance()) break;
         continue;
       }
@@ -594,7 +662,6 @@ export function createYouTubeStream({ settings, store, log }) {
     if (items.length === 0) return;
     skip = 1;
     if (!running) {
-      applySkip();
       start();
       return;
     }
@@ -606,7 +673,6 @@ export function createYouTubeStream({ settings, store, log }) {
     if (items.length === 0) return;
     skip = -1;
     if (!running) {
-      applySkip();
       start();
       return;
     }

@@ -273,11 +273,21 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   carries the install lines). yt-dlp breaks whenever YouTube changes the player, so the
   binary is a standalone `yt-dlp` in `/usr/local/bin` that can `-U` itself — never the
   Debian package, which lags by months. Without a playlist URL the page is inert and dark.
-- **Only two downscale kernels are allowed, and neither rings.** `neighbor` samples one source
-  pixel per LED (hard pixel edges, the pixel look) and `area` averages a box (alias-free but
-  soft); `buildFilter()` falls back to `neighbor` for anything else. bicubic, spline, lanczos
-  and sinc overshoot at edges, and on a 64px panel that overshoot is a visible halo — do not
-  "improve" the sharpness by adding them, and never add a sharpen filter to compensate.
+- **Only two downscale kernels are allowed, and neither rings.** `area` averages a box
+  (alias-free but soft) and is the default and the configured `scaler` of `youtube`;
+  `neighbor` samples one source pixel per LED (hard pixel edges, the pixel look).
+  `buildFilter()` falls back to `area` for anything else. bicubic, spline, lanczos
+  and sinc overshoot at edges, and on a 64px panel that overshoot is a visible halo —
+  do not "improve" the sharpness by adding them, and never add a sharpen filter to
+  compensate.
+- **`youtube` re-reads the playlist on every video change.** The automatic advance, a
+  knob step (`left`/`right`) and the step after a failed item all run
+  `yt-dlp --flat-playlist` before the step, so a video added to the playlist is not
+  skipped and a removed one is never played. The current item is re-found by id
+  (`reindex`), never by the old index, because an insert or a removal shifts it; if the
+  playing item itself was removed, its successor now sits in that slot. A failed read
+  keeps the old list — the panel must never stop to refresh — and the stored list
+  (`refreshHours`) is only a boot cache, not the source of truth.
 - **`youtube` decodes with one ffmpeg child per item and `-re` is mandatory.** Without
   `-re` ffmpeg drains the whole file in seconds and the panel jumps to the end; the ffmpeg
   output rate is pinned to the page `framerate` (5), so raising the framerate also raises
