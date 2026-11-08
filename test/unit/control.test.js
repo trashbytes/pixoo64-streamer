@@ -692,6 +692,61 @@ test('D2: a trigger without attributes still fires for every value', async () =>
   assert.equal(state.action, 'right');
 });
 
+// Regression: the page triggers matched the legacy joined event names
+// ('color_temperature_step_up'), which the event entity never reports — a turn
+// carried the direction in an attribute and the page never changed.
+test('a colour-temperature turn switches the page in both directions', async () => {
+  const { control, db } = setup({
+    pageCount: 6,
+    page: 2,
+    triggers: [
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        to: ['color_temperature_step'],
+        attributes: { direction: 'up' },
+        action: 'prev_page',
+      },
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        to: ['color_temperature_step'],
+        attributes: { direction: 'down' },
+        action: 'next_page',
+      },
+    ],
+  });
+
+  const turn = (direction, ts) => ({
+    'event.knob_1_pixoo_action': entity('event.knob_1_pixoo_action', 'unknown', ts, {
+      event_type: 'color_temperature_step',
+      direction,
+    }),
+  });
+
+  // First sighting is a baseline (D2), so the first turn only teaches the value.
+  await control.handleEntities(turn('down', 1));
+  assert.equal(db.data.page, 2);
+
+  await control.handleEntities(turn('down', 2));
+  assert.equal(db.data.page, 3, 'down turns one page forward');
+
+  await control.handleEntities(turn('up', 3));
+  assert.equal(db.data.page, 2, 'up turns one page back');
+
+  // Without the direction attribute the turn is not this gesture.
+  await control.handleEntities(
+    {
+      'event.knob_1_pixoo_action': entity('event.knob_1_pixoo_action', 'unknown', 4, {
+        event_type: 'color_temperature_step',
+      }),
+    },
+  );
+  assert.equal(db.data.page, 2);
+});
+
 test('the backdrop action is global: it never reaches the page', async () => {
   let presses = 0;
   const { control, state } = setup({

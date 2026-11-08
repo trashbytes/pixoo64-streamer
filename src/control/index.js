@@ -37,7 +37,24 @@ export function createControl({
     return trigger.type === 'event' ? `event:${trigger.event_type}` : `state:${trigger.entity}`;
   }
 
-  async function fire(trigger) {
+  // A fired action is the one thing that cannot be inspected afterwards: the
+  // entity only carries the gesture, and a gesture with no matching trigger
+  // looks exactly like a broken input. One line per action makes that visible.
+  function describe(trigger, matched) {
+    const input = trigger.entity ?? trigger.event_type;
+    const attributes = Object.entries(trigger.attributes ?? {})
+      .map(([key, value]) => `${key}=${value}`)
+      .join(' ');
+    const target = matched ?? '';
+    return [
+      `${input}: ${target}${attributes ? ` (${attributes})` : ''} -> ${trigger.action}`,
+      trigger.page ? `${trigger.page > 0 ? '+' : ''}${trigger.page} page(s)` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  async function fire(trigger, matched) {
     const debounce = trigger.debounce ?? globalDebounce;
     const key = debounceKey(trigger);
     const now = Date.now();
@@ -48,6 +65,7 @@ export function createControl({
       }
     }
     lastFired.set(key, now);
+    logger.info(describe(trigger, matched));
     await dispatcher.dispatch(trigger);
   }
 
@@ -72,7 +90,7 @@ export function createControl({
       }
       const fired = matchStateTrigger(trigger, entity, previous.get(trigger.entity));
       if (fired !== null) {
-        await fire(trigger);
+        await fire(trigger, fired);
       }
     }
     for (const [entityId, value] of snapshot) {
@@ -84,8 +102,9 @@ export function createControl({
     for (let index = 0; index < triggers.length; index++) {
       const trigger = triggers[index];
       if (trigger.type !== 'event') continue;
-      if (matchEventTrigger(trigger, event) !== null) {
-        await fire(trigger);
+      const fired = matchEventTrigger(trigger, event);
+      if (fired !== null) {
+        await fire(trigger, fired);
       }
     }
   }
