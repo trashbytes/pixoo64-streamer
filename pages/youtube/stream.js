@@ -130,6 +130,8 @@ export function createYouTubeStream({ settings, store, log }) {
   let lastPosition = 0;
   let attempts = 0;
   let skip = 0;
+  // Whether the next start continues at the stored position. Armed once at
+  // boot and again by every stop, cleared by a manual item step.
   let resumePending = cfg.resume;
 
   let phase = 'idle';
@@ -393,6 +395,7 @@ export function createYouTubeStream({ settings, store, log }) {
 
   function applySkip() {
     if (skip === 0) return;
+    resumePending = false;
     if (items.length > 0) index = pager(index + skip, items.length);
     skip = 0;
     positionBase = 0;
@@ -533,6 +536,7 @@ export function createYouTubeStream({ settings, store, log }) {
     if (!running) return;
     running = false;
     phase = reason;
+    resumePending = cfg.resume;
     killChild();
     killTool();
   }
