@@ -295,6 +295,13 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   loop honours the pending step at its checkpoints: at the top (after the playlist
   re-read) and right after a resolve, before the item starts. A step also clears
   `title`, or the next frame announces the video it just left.
+- **A refused stream URL is retried on the same item, never skipped.** ffmpeg fails
+  before the first frame (exit 8, `403 Forbidden`) when googlevideo hands out a stale
+  URL; a fresh resolve usually works, so the item stays and the wait backs off
+  (`retryDelay` × n, at most 60 s). Advancing instead would move a two-item playlist
+  straight back to the video the user just stepped away from. Only a failed *resolve*
+  or a stream that dies mid-video may skip an item. A step also drops the last frame,
+  so the panel goes black while the next video loads instead of freezing the old one.
 - **`youtube` decodes with one ffmpeg child per item and `-re` is mandatory.** Without
   `-re` ffmpeg drains the whole file in seconds and the panel jumps to the end; the ffmpeg
   output rate is pinned to the page `framerate` (5), so raising the framerate also raises

@@ -167,6 +167,9 @@ export function createYouTubeStream({ settings, store, log }) {
   let positionBase = 0;
   let lastPosition = 0;
   let attempts = 0;
+  // Start failures are counted apart from `attempts`: a URL that ffmpeg could
+  // not open is not a broken item, so it may never skip to the next one.
+  let startFailures = 0;
   let skip = 0;
   // Whether the next start continues at the stored position. Armed once at
   // boot and again by every stop, cleared by a manual item step.
@@ -488,8 +491,10 @@ export function createYouTubeStream({ settings, store, log }) {
     positionBase = 0;
     lastPosition = 0;
     attempts = 0;
-    // The old title is no longer what the panel shows: drop it, or the next
-    // frame announces the video that was stepped away from.
+    startFailures = 0;
+    // The old frame and title are not what the panel will show: drop them, or
+    // the step freezes the picture that was stepped away from.
+    front = null;
     title = '';
     titleAt = 0;
   }
@@ -530,6 +535,8 @@ export function createYouTubeStream({ settings, store, log }) {
     positionBase = 0;
     lastPosition = 0;
     attempts = 0;
+    startFailures = 0;
+    front = null;
     title = '';
     titleAt = 0;
     return true;
@@ -596,6 +603,7 @@ export function createYouTubeStream({ settings, store, log }) {
       title = item.title;
       titleAt = Date.now();
 
+      const before = seq;
       const result = await play(url, positionBase);
       lastPosition = result.position;
       if (!running) break;
@@ -605,7 +613,21 @@ export function createYouTubeStream({ settings, store, log }) {
 
       if (result.code === 0) {
         attempts = 0;
+        startFailures = 0;
         if (!(await afterEnd())) break;
+        continue;
+      }
+
+      // Not a single frame was written: ffmpeg could not open the stream. That
+      // is a stale or refused URL, not a broken item — resolve it again and keep
+      // the item, because skipping it lands a short playlist back on the video
+      // the user just stepped away from.
+      if (seq === before) {
+        startFailures += 1;
+        urlCache = null;
+        log.warn(`ffmpeg could not open ${item.id} (${result.code}): ${result.stderr}`);
+        phase = 'retrying';
+        await sleep(Math.min(60000, cfg.retryDelay * Math.min(startFailures, 6)));
         continue;
       }
 

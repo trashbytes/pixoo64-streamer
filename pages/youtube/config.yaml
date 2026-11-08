@@ -45,7 +45,9 @@ settings:
   showTitle: true # announce the item title as a toast when a video starts
   idleTimeout: 5000  # pause playback when the page has not been rendered this long
   retryDelay: 5000   # wait before retrying a failed item
-  maxRetries: 2      # attempts per item before stepping to the next one
+  maxRetries: 2      # attempts per item before stepping on: a stream that dies
+                     # mid-video, or an item that cannot be resolved. A refused
+                     # URL is retried on the same item instead.
   resume: true       # continue at the saved playlist position after a restart
   refreshHours: 6    # how long a stored playlist may be reused at boot; every
                      # change of the video re-reads it anyway
