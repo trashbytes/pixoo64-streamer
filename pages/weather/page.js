@@ -1,8 +1,11 @@
 import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
 import { resolution, drawBox, drawAsset, drawText, renderText, pager } from '#core/canvas.js';
+// Chart data readers, commented out with the charts.
+/*
 import { RAIN_THRESHOLD, readNowcast, timingLabel } from './rain.js';
 import { readHourly, range } from './temp.js';
 import { formatHour } from './time.js';
+*/
 import { toast } from '#core/toast.js';
 
 // How long before the right column swaps between humidity and forecast (ms).
@@ -10,13 +13,17 @@ const DISPLAY_SWAP_MS = 10 * 1000;
 // Number of forecast days shown along the bottom.
 const FORECAST_COUNT = 4;
 
-// The two views of the bottom strip.
-const VIEWS = ['days', 'rain', 'temp'];
+// The views of the bottom strip. Only the forecast for the next days is live:
+// the two charts are switched off (see the block further down), so stepping the
+// strip has nothing to step to. The full list is kept for the comeback.
+const VIEWS = ['days']; // ['days', 'rain', 'temp']
 // The toast label per view, in the same order.
-const VIEW_LABELS = ['Days', 'Rain', 'Temp'];
+const VIEW_LABELS = ['Days']; // ['Days', 'Rain', 'Temp']
 const VIEW_DAYS = 0;
-const VIEW_RAIN = 1;
+// const VIEW_RAIN = 1;
 
+// Chart geometry and colours. Commented out with the charts.
+/*
 const RAIN_BUCKET_COUNT = 12;
 const RAIN_BAR_WIDTH = 4;
 const RAIN_BAR_STEP = 5;
@@ -31,6 +38,7 @@ const RAIN_LEGEND_BASELINE = 63;
 const TEMP_PLOT_BOTTOM = 57;
 const TEMP_PLOT_HEIGHT = 19;
 const TEMP_LEGEND_BASELINE = 63;
+*/
 
 // Settings arrive as YAML scalars; anything that is not a usable number falls
 // back so a typo can never produce a NaN duration.
@@ -39,6 +47,11 @@ function seconds(value, fallback) {
   return Number.isFinite(number) && number >= 0 ? number : fallback;
 }
 
+// The two strip charts (12 h rain nowcast and 12 h temperature curve)
+// are switched off at the request of the household. The code is kept
+// verbatim: delete this marker pair to bring both views back (and the
+// two entries in VIEWS/VIEW_LABELS plus the branches in render()).
+/*
 // renderText() recomputes the wrap width for centred text, and its centre
 // branch sizes that width from the x coordinate — so a long single line breaks
 // into fragments. Header and label lines must never wrap, so measure them and
@@ -232,6 +245,7 @@ function drawTempView(entity, timezone) {
     TEMP_LEGEND_BASELINE,
   );
 }
+*/
 
 export default definePage(import.meta.url, {
   requires: 'homeassistant',
@@ -322,14 +336,18 @@ export default definePage(import.meta.url, {
     let stripAt = Number(store.get('stripAt', 0)) || 0;
     let moved = false;
 
-    if (action === 'select') {
+    // With a single view there is nothing to step and no rotation to run: it
+    // would only rewrite the same values into the state file every interval.
+    const steppable = VIEWS.length > 1;
+
+    if (steppable && action === 'select') {
       playing = !playing;
       stripAt = now;
       moved = true;
       await store.set('stripPlaying', playing);
       toast(playing ? 'Play' : 'Pause');
     }
-    if (action === 'left' || action === 'right') {
+    if (steppable && (action === 'left' || action === 'right')) {
       stripView = pager(stripView + (action === 'right' ? 1 : -1), VIEWS.length);
       stripAt = now;
       moved = true;
@@ -341,7 +359,7 @@ export default definePage(import.meta.url, {
       // flipping away from the configured view right away.
       stripAt = now;
       moved = true;
-    } else if (playing && now - stripAt >= stripSeconds * 1000) {
+    } else if (steppable && playing && now - stripAt >= stripSeconds * 1000) {
       stripView = pager(stripView + 1, VIEWS.length);
       stripAt = now;
       moved = true;
@@ -500,14 +518,16 @@ export default definePage(import.meta.url, {
           });
         }
       }
-    } else if (stripView === VIEW_RAIN) {
-      drawRainView(
-        entities[settings.radar_entity],
-        settings.timezone,
-        entities[settings.weather_entity]?.state,
-      );
-    } else {
-      drawTempView(entities[settings.temp_forecast_entity], settings.timezone);
     }
+    // The chart branches belong here; both views are switched off for now.
+    // } else if (stripView === VIEW_RAIN) {
+    //   drawRainView(
+    //     entities[settings.radar_entity],
+    //     settings.timezone,
+    //     entities[settings.weather_entity]?.state,
+    //   );
+    // } else {
+    //   drawTempView(entities[settings.temp_forecast_entity], settings.timezone);
+    // }
   },
 });

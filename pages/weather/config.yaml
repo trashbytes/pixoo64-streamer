@@ -10,6 +10,8 @@ settings:
   humidity_outside_entity: sensor.outside_humidity
   temp_inside_entity: sensor.durchschnittstemperatur_eg
   window_entity: binary_sensor.fenster_oder_tur_offen
+  # The two chart views of this page are switched off (see page.js), so these
+  # entities are only read when they come back.
   radar_entity: sensor.home_radar_precipitation_now
   temp_forecast_entity: sensor.home_temperature
   timezone: Europe/Berlin

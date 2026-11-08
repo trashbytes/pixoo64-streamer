@@ -83,7 +83,7 @@ step or pause ignores them. New pages follow this table instead of inventing act
 | action | meaning |
 | --- | --- |
 | `next_page` / `prev_page` | Global: move the page index. Handled before the page runs, so a page never sees them. |
-| `right` / `left` | The page's own item, one step forward/back: gifs steps the background, clock the watchface, weather the bottom strip view. A manual step restarts that page's timer. |
+| `right` / `left` | The page's own item, one step forward/back: gifs steps the background, clock the watchface, weather the bottom strip view (which has a single view right now, so the step is a no-op). A manual step restarts that page's timer. |
 | `select` | Play/pause the page's automatic advance: gifs toggles the background autoplay, weather the strip rotation, youtube the playlist autoplay (off = the current video repeats). The state lives in the page `store`, the config value is only the initial state, and the page answers with a toast (`Play` / `Pause`). |
 | `backdrop` | Global: the active page becomes the backdrop of every other page, or stops being it. Only pages that declare `backdrop: true` may be selected; on any other page the action is a warning in the log. |
 
@@ -316,6 +316,13 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   rendered for `idleTimeout`, which is what keeps a page that is merely paged over from
   burning a vCPU — and the resume position (item + seconds) lives in the page store, so a
   restart continues where it stopped.
+- **`weather` draws one bottom view: the four-day forecast.** The two strip charts
+  (12 h rain nowcast, 12 h temperature curve) are switched off at the request of the
+  household: their block in `pages/weather/page.js` sits between `/*` markers, the two
+  entries are commented out of `VIEWS`/`VIEW_LABELS` and the branches are commented at
+  the end of `render()`. `steppable` (VIEWS.length > 1) turns the strip's step and
+  rotation off by itself, so a single view never rewrites the state file every
+  interval. To bring the charts back, undo those four things — nothing else changed.
 - **The maze art is CC0 and credits live next to it.** `pages/maze/assets/` holds the wall, floor,
   sprite and prop tiles from the Dungeon Crawl 32x32 set; `pages/maze/assets/CREDITS.md` is the
   courtesy notice and `walls/hedge.png` is generated in-repo from `floors/grass.png`. Do not add
