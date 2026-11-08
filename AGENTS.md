@@ -325,6 +325,13 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   the end of `render()`. `steppable` (VIEWS.length > 1) turns the strip's step and
   rotation off by itself, so a single view never rewrites the state file every
   interval. To bring the charts back, undo those four things — nothing else changed.
+- **GIF frames are deltas, not pictures.** `loadGifFrames()` decodes into one persistent
+  buffer and applies the previous frame's disposal (2 clears that frame's rectangle, 3
+  restores the snapshot taken before it); an encoder that stores only changed rectangles
+  is legal, and a fresh buffer per frame turns such a GIF into a picture with holes in it.
+  Our own backgrounds are written as full frames regardless
+  (`scripts/gif-to-panel.js` passes `-gifflags -offsetting-transdiff`), so a background
+  always paints the whole panel.
 - **The maze art is CC0 and credits live next to it.** `pages/maze/assets/` holds the wall, floor,
   sprite and prop tiles from the Dungeon Crawl 32x32 set; `pages/maze/assets/CREDITS.md` is the
   courtesy notice and `walls/hedge.png` is generated in-repo from `floors/grass.png`. Do not add

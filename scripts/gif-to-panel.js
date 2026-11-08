@@ -127,7 +127,15 @@ if (!dryRun && fs.existsSync(target) && !force) {
 }
 
 fs.mkdirSync(out, { recursive: true });
-const args = ['-y', '-i', input, '-vf', chain, '-an', '-loop', '0', target];
+// -offsetting and -transdiff off: the encoder would otherwise store only the
+// rectangles that changed, and a background has to paint the whole panel. Delta
+// frames are also where holes come from when anything downstream decodes them
+// frame by frame (the panel does).
+const args = [
+  '-y', '-i', input, '-vf', chain, '-an',
+  '-gifflags', '-offsetting-transdiff',
+  '-loop', '0', target,
+];
 
 const plannedFrames = Math.max(1, Math.round(source.duration * fps));
 
