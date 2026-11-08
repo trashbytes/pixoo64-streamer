@@ -16,9 +16,12 @@ order: 5
 # The decoder is pinned to the page frame rate: one HTTP frame per tick is the
 # panel's budget, and a different value here also changes the ffmpeg output.
 framerate: 5
-# The video frame covers the whole panel, so the shared GIF background would be
-# drawn and then painted over.
+# The video frame covers the whole panel, so a backdrop would be drawn and then
+# painted over.
 background: false
+# Select long press on this page makes the video the backdrop of every other
+# page (its own frame keeps being decoded while another page is on screen).
+backdrop: true
 settings:
   playlist: 'https://www.youtube.com/playlist?list=PLA0clPgHHxbY'
   mode: square    # square = centred square crop (fills the panel); fit = whole
@@ -33,6 +36,8 @@ settings:
   jsRuntime: node # yt-dlp needs a JS runtime for YouTube's player
   shuffle: false
   repeat: true
+  autoplay: true   # on: the playlist runs through; select switches it off and
+                   # the current video repeats (the store wins once toggled)
   showTitle: true # item title for the first seconds of every video
   titleMs: 2500
   idleTimeout: 5000  # pause playback when the page has not been rendered this long

@@ -1,5 +1,8 @@
 order: 0
 framerate: 5
 background: true
+# The gif registry is the default backdrop; select long press on another page
+# that declares `backdrop: true` (youtube) replaces it.
+backdrop: true
 settings:
   gifDuration: 60000

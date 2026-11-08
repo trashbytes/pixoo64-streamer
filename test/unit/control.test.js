@@ -2,7 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createControl } from '../../src/control/index.js';
 
-function setup({ triggers, debounce = 0, pageCount = 4, page = 0 } = {}) {
+function setup({
+  triggers,
+  debounce = 0,
+  pageCount = 4,
+  page = 0,
+  onBackdrop = null,
+} = {}) {
   const writes = [];
   const db = {
     data: { page, pages: {} },
@@ -16,6 +22,7 @@ function setup({ triggers, debounce = 0, pageCount = 4, page = 0 } = {}) {
     db,
     state,
     pageCount: () => pageCount,
+    onBackdrop,
   });
   return { control, db, state, writes };
 }
@@ -683,4 +690,42 @@ test('D2: a trigger without attributes still fires for every value', async () =>
     'event.knob_1_pixoo_action': knobTurn('event.knob_1_pixoo_action', 'down', 2),
   });
   assert.equal(state.action, 'right');
+});
+
+test('the backdrop action is global: it never reaches the page', async () => {
+  let presses = 0;
+  const { control, state } = setup({
+    onBackdrop: () => {
+      presses += 1;
+    },
+    triggers: [
+      {
+        type: 'state',
+        entity: 'event.knob_1_pixoo_action',
+        attribute: 'event_type',
+        to: ['hue_stop'],
+        action: 'backdrop',
+      },
+    ],
+  });
+
+  // The first sighting of a value is a baseline (D2), so the gesture has to
+  // arrive twice: once to learn it and once to fire.
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity(
+      'event.knob_1_pixoo_action',
+      'hue_stop',
+      1,
+    ),
+  });
+  await control.handleEntities({
+    'event.knob_1_pixoo_action': eventEntity(
+      'event.knob_1_pixoo_action',
+      'hue_stop',
+      2,
+    ),
+  });
+
+  assert.equal(presses, 1);
+  assert.equal(state.action, '');
 });

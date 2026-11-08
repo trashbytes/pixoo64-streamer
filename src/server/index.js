@@ -53,6 +53,7 @@ export async function createServer({ config, app, log }) {
       order: page.order,
       framerate: page.framerate,
       enabled: page.enabled,
+      backdrop: page.backdrop,
     })),
   );
 

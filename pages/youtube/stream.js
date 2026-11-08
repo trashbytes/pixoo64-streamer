@@ -91,6 +91,7 @@ function normalize(settings) {
     brightness: number(settings.brightness, 0),
     shuffle: settings.shuffle === true,
     repeat: settings.repeat !== false,
+    autoplay: settings.autoplay !== false,
     idleTimeout: number(settings.idleTimeout, 5000),
     retryDelay: number(settings.retryDelay, 5000),
     maxRetries: Math.max(1, Math.floor(number(settings.maxRetries, 2))),
@@ -139,8 +140,15 @@ export function createYouTubeStream({ settings, store, log }) {
   let titleAt = 0;
   let fps = 5;
 
+  // Autoplay steps to the next item when one ends; switched off, the current
+  // video repeats instead (the gifs page's play/pause, one level down). The
+  // flag lives in the page store so it survives a restart.
+  let autoplay = store.get('autoplay', null) ?? cfg.autoplay;
+  // A resolved stream URL stays valid for hours, and the loop path re-resolves
+  // the same id: caching it makes an item repeat without a resolve delay.
+  let urlCache = null;
+
   let running = false;
-  let paused = false;
   let ffmpeg = null;
   let tool = null;
   let lastRender = 0;
@@ -285,7 +293,13 @@ export function createYouTubeStream({ settings, store, log }) {
     }
   }
 
+  const URL_TTL = 30 * 60 * 1000;
+
   async function resolve(id) {
+    if (urlCache && urlCache.id === id && Date.now() - urlCache.at < URL_TTL) {
+      return urlCache.url;
+    }
+
     const args = [
       '--no-playlist',
       '--no-warnings',
@@ -302,6 +316,7 @@ export function createYouTubeStream({ settings, store, log }) {
       .filter((line) => line.startsWith('http'))
       .pop();
     if (!url) throw new Error('no stream url');
+    urlCache = { id, url, at: Date.now() };
     return url;
   }
 
@@ -444,6 +459,18 @@ export function createYouTubeStream({ settings, store, log }) {
     return true;
   }
 
+  // What follows the natural end of an item: the next one while autoplay is on,
+  // otherwise the same video from the start.
+  function afterEnd() {
+    if (!autoplay) {
+      positionBase = 0;
+      lastPosition = 0;
+      attempts = 0;
+      return true;
+    }
+    return advance();
+  }
+
   async function loop() {
     applySkip();
 
@@ -489,13 +516,15 @@ export function createYouTubeStream({ settings, store, log }) {
 
       if (result.code === 0) {
         attempts = 0;
-        if (!advance()) break;
+        if (!afterEnd()) break;
         continue;
       }
 
       log.warn(
         `ffmpeg stopped with ${result.code} at ${lastPosition.toFixed(0)}s: ${result.stderr}`,
       );
+      // A stale or throttled URL is the usual cause: resolve again next time.
+      urlCache = null;
       if (exhausted()) {
         if (!advance()) break;
         continue;
@@ -504,7 +533,7 @@ export function createYouTubeStream({ settings, store, log }) {
       await sleep(cfg.retryDelay);
     }
 
-    if (phase === 'playing' && !running && !paused) phase = 'idle';
+    if (phase === 'playing' && !running) phase = 'idle';
     await saveResume(lastPosition);
   }
 
@@ -520,7 +549,7 @@ export function createYouTubeStream({ settings, store, log }) {
   }
 
   function start() {
-    if (running || paused || !cfg.playlist) return;
+    if (running || !cfg.playlist) return;
     running = true;
     startWatchdog();
     loop()
@@ -546,7 +575,7 @@ export function createYouTubeStream({ settings, store, log }) {
   function touch(framerate) {
     lastRender = Date.now();
     if (framerate) fps = framerate;
-    if (!cfg.playlist || paused) return;
+    if (!cfg.playlist) return;
     start();
   }
 
@@ -574,21 +603,26 @@ export function createYouTubeStream({ settings, store, log }) {
     killTool();
   }
 
-  function toggle() {
-    if (paused) {
-      paused = false;
-      start();
-      return;
+  // `select`: autoplay on (playlist runs through) / off (current video repeats).
+  async function toggleAutoplay() {
+    autoplay = !autoplay;
+    try {
+      await store.set('autoplay', autoplay);
+    } catch (error) {
+      log.warn(`could not save autoplay: ${error?.message ?? error}`);
     }
-    paused = true;
-    stop('paused');
+    log.info(`autoplay ${autoplay ? 'on' : 'off'}`);
+    return autoplay;
   }
 
   return {
     touch,
     next,
     previous,
-    toggle,
+    toggleAutoplay,
+    autoplay() {
+      return autoplay;
+    },
     frame() {
       return front ? { imageData: front, seq, at: frameAt } : null;
     },
@@ -600,7 +634,7 @@ export function createYouTubeStream({ settings, store, log }) {
         titleAt,
         items: items.length,
         playing: Boolean(ffmpeg),
-        paused,
+        autoplay,
         seq,
       };
     },

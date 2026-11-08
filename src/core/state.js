@@ -4,6 +4,7 @@
 //   db.data.page        current page index
 //   db.data.background  selected background name (owned by the gifs page)
 //   db.data.autoplay    background autoplay flag (owned by the gifs page)
+//   db.data.backdrop    page name drawn behind every page, or null (gif registry)
 //   db.data.pages       per-page stores, keyed by page directory name
 //
 // Pages never touch db.data directly: they receive a store scoped to their own
@@ -16,6 +17,9 @@ function defaultData() {
     page: 0,
     background: 0,
     autoplay: false,
+    // Name of the page that is drawn behind every other page, or null for the
+    // gif registry. Only pages that declare `backdrop: true` may appear here.
+    backdrop: null,
     pages: {},
   };
 }

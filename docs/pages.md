@@ -44,10 +44,14 @@ export default definePage(import.meta.url, {
 
   // Required. Runs once per frame of the rotation.
   render({ frame, action, entities, settings, assets, store, pager, resolution, framerate, background, log }) {},
+
+  // Optional, only with `backdrop: true` in config.yaml: draws the frame that
+  // every other page is composited over.
+  backdrop({ frame, settings, assets, store, resolution, framerate, background, log }) {},
 });
 ```
 
-`definePage` returns a frozen object with `{ metaUrl, defaults, setup, render }`.
+`definePage` returns a frozen object with `{ metaUrl, defaults, setup, render, backdrop }`.
 The first argument (`import.meta.url`) tells the loader which directory the page
 lives in. Pages must never use `this`: the returned object is frozen and the
 module namespace is shared. A page that throws while loading is logged with its
@@ -94,6 +98,22 @@ delivered here for exactly one frame and then cleared. A page that is not the
 active page is not rendered at all.
 
 `render` may be `async`; a rejected promise is logged and does not kill the loop.
+
+### `backdrop(context)`
+
+Optional, and only honoured together with `backdrop: true` in `config.yaml` — the
+loader drops the flag with a warning when the function is missing, so a typo can
+never put an empty frame under every page.
+
+While the page is the selected backdrop, the app calls `backdrop()` instead of
+`render()` for every frame another page is on screen. Draw a **complete** frame
+(it is not an overlay): the `gifs` page paints the current GIF and `youtube` the
+newest video frame. The context carries no `action` and no `entities`
+consumption — actions belong to the page the user is looking at. The frame still
+runs at the current page's framerate and must not block.
+
+Selecting and clearing the backdrop is the global `backdrop` action (select long
+press); `db.data.backdrop` holds the page name or `null` for the gif registry.
 
 ### Drawing helpers
 
@@ -193,6 +213,13 @@ settings:          # free-form; merged over the page's `defaults`
   so the merge is shallow.
 
 A page with no `config.yaml` uses empty settings merged over its `defaults`.
+
+## Backdrop providers
+
+A page may declare `backdrop: true` to be the frame drawn behind the others.
+Today `gifs` (the gif registry, also the default) and `youtube` (the live video)
+do this. Nothing else is needed: no registration, no coordinator — the app asks
+`db.data.backdrop` which page, and that page draws.
 
 ## Assets
 

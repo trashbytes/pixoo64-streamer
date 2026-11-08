@@ -75,6 +75,17 @@ export async function loadPages(root, availability = {}) {
         }
       }
 
+      // `backdrop: true` lets a page be drawn behind every other page. It is
+      // only honoured together with a backdrop() implementation, so a flag on a
+      // page that cannot draw one is reported instead of silently doing nothing.
+      let backdrop = pageConfig.backdrop === true;
+      if (backdrop && typeof definition.backdrop !== 'function') {
+        log.warn(
+          `page "${name}" declares backdrop: true but implements no backdrop(), ignoring the flag`,
+        );
+        backdrop = false;
+      }
+
       const settings = { ...definition.defaults, ...(pageConfig.settings ?? {}) };
       const assets = await loadAssets(path.join(dir, 'assets'));
 
@@ -87,6 +98,7 @@ export async function loadPages(root, availability = {}) {
         order: pageConfig.order ?? 0,
         framerate: pageConfig.framerate ?? 5,
         background: pageConfig.background ?? true,
+        backdrop,
         enabled: pageConfig.enabled ?? true,
       });
     } catch (error) {

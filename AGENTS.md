@@ -74,7 +74,8 @@ step or pause ignores them. New pages follow this table instead of inventing act
 | --- | --- |
 | `next_page` / `prev_page` | Global: move the page index. Handled before the page runs, so a page never sees them. |
 | `right` / `left` | The page's own item, one step forward/back: gifs steps the background, clock the watchface, weather the bottom strip view. A manual step restarts that page's timer. |
-| `select` | Play/pause the page's automatic advance: gifs toggles the background autoplay, weather the strip rotation. The state lives in the page `store`, the config value is only the initial state, and the page shows `play.png`/`pause.png` in the bottom-right corner for two seconds. |
+| `select` | Play/pause the page's automatic advance: gifs toggles the background autoplay, weather the strip rotation, youtube the playlist autoplay (off = the current video repeats). The state lives in the page `store`, the config value is only the initial state, and the page shows `play.png`/`pause.png` in the bottom-right corner for two seconds. |
+| `backdrop` | Global: the active page becomes the backdrop of every other page, or stops being it. Only pages that declare `backdrop: true` may be selected; on any other page the action is a warning in the log. |
 
 Anything else is a page-specific extra. The browser preview mirrors the vocabulary: `◀ ▶`
 send `prev_page`/`next_page`, `⟲ ⏯ ⟳` send `left`/`select`/`right`.
@@ -100,6 +101,27 @@ A page is a directory under `pages/` (`page.js` + `config.yaml` + optional `asse
 - A page that needs HA declares `requires: 'homeassistant'` (the loader then skips it when no
   host is configured); a page that can work without HA must still handle the no-data states
   explicitly instead of rendering `NaN`.
+
+## Backdrop
+
+One page can be drawn behind all the others: the video of `youtube`, or the gif
+registry of `gifs`. The selection is `db.data.backdrop` (a page name, or `null`
+for the gif registry), changed by the global `backdrop` action — the select long
+press on the panel.
+
+- A page opts in with `backdrop: true` in its `config.yaml` **and** a
+  `backdrop(context)` function; the loader ignores the flag (with a warning) on a
+  page that has no such function, so a typo cannot put an empty frame under
+  everything.
+- `backdrop()` draws a complete frame, not an overlay: it runs instead of the
+  page's `render()` while another page is on screen.
+- Only pages with `background: true` get a backdrop drawn under them; a page that
+  covers the whole panel would paint it over in the same frame.
+- The active page never draws itself as its own backdrop. With no page selected
+  the gif registry is drawn, which is the pre-backdrop behaviour.
+- A backdrop runs at the **current** page's framerate (one pushed frame per
+  tick), and a throwing backdrop is logged once a minute, never crashing the
+  loop.
 
 ## Optional Home Assistant
 
@@ -161,6 +183,10 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   twice.
 - **`store.set()` rewrites the whole state file** — call it on an action or a slow timer,
   never once per frame.
+- **The render context's `store` and `log` are new objects on every frame** (`pageContext()`
+  rebuilds them, and `state.store()` returns a fresh wrapper). A page that caches a
+  process, decoder or timer keyed on either spawns one per frame — key such a cache on
+  `settings`, which the loader builds exactly once per page.
 - **The rotation order is part of the product**: `gifs` 0, `clock` 1, `weather` 2, `temps` 3,
   `maze` 4, `youtube` 5.
 - **`maze` runs at 5 fps and that is its maximum** — a faster page only competes with the

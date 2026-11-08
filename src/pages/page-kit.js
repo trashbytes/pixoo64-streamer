@@ -11,6 +11,9 @@ export function definePage(metaUrl, definition) {
     requires: definition.requires ?? null,
     setup: definition.setup ?? null,
     render: definition.render ?? null,
+    // A page that declares `backdrop: true` in config.yaml must implement this:
+    // it draws a complete frame that the app composites under every page.
+    backdrop: definition.backdrop ?? null,
   });
 }
 

@@ -19,6 +19,17 @@ export default definePage(import.meta.url, {
     }
   },
 
+  // `backdrop: true`: while gifs is the selected backdrop (the default), every
+  // page with `background: true` is composited over the current gif. Before
+  // backdrops existed the core drew it; now the page that owns the registry
+  // does, so both directions use the same path.
+  backdrop({ frame, background }) {
+    const current = background.current();
+    if (current) {
+      drawAsset(current.frames, 0, 0, frame);
+    }
+  },
+
   async render({ action, assets, store, background }) {
     if (
       action === 'switch' ||

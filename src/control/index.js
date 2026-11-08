@@ -6,10 +6,24 @@ import { createLogger } from '#core/log.js';
 import { matchStateTrigger, matchEventTrigger } from './triggers.js';
 import { createActionDispatcher } from './actions.js';
 
-export function createControl({ config, db, state, pageCount, log, onPageChange }) {
+export function createControl({
+  config,
+  db,
+  state,
+  pageCount,
+  log,
+  onPageChange,
+  onBackdrop,
+}) {
   const logger = log ?? createLogger('control');
   const { debounce: globalDebounce = 1000, triggers = [] } = config.control;
-  const dispatcher = createActionDispatcher({ db, state, pageCount, onPageChange });
+  const dispatcher = createActionDispatcher({
+    db,
+    state,
+    pageCount,
+    onPageChange,
+    onBackdrop,
+  });
   const lastFired = new Map();
   const previous = new Map();
 

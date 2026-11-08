@@ -17,18 +17,49 @@ function streamFor({ settings, store, log }) {
   return stream;
 }
 
+function drawFrame(stream, { placeholder }) {
+  const frame = stream.frame();
+  if (frame) {
+    drawAsset({ imageData: frame.imageData }, 0, 0);
+    return;
+  }
+  if (!placeholder) return;
+
+  const { phase } = stream.status();
+  renderText({
+    text: phase,
+    size: 6,
+    x: 4,
+    y: 26,
+    align: 'left',
+    color: '#8899ff',
+  });
+}
+
+// Play/pause in the bottom-right corner for two seconds after `select` — the
+// same indicator the gifs page shows.
+function drawIndicator(stream, { assets, settings, store }) {
+  if (Date.now() - Number(store.get('indicator', 0)) >= settings.indicatorMs) {
+    return;
+  }
+  if (stream.autoplay()) {
+    drawAsset(assets['play.png'], 54, 53);
+  } else {
+    drawAsset(assets['pause.png'], 53, 53);
+  }
+}
+
 // The item title for the first seconds of a video: the panel is 64x64, so the
 // text is cut instead of wrapped, and the background box keeps it readable over
 // bright footage.
-function drawTitle(status, { showTitle, titleMs }) {
-  if (!showTitle || !status.title || !status.titleAt) return;
-  if (Date.now() - status.titleAt > titleMs) return;
+function drawTitle(stream, { settings }) {
+  if (!settings.showTitle) return;
+  const { title, titleAt } = stream.status();
+  if (!title || !titleAt) return;
+  if (Date.now() - titleAt > settings.titleMs) return;
 
   const limit = 34;
-  const text =
-    status.title.length > limit
-      ? `${status.title.slice(0, limit - 3)}...`
-      : status.title;
+  const text = title.length > limit ? `${title.slice(0, limit - 3)}...` : title;
   renderText({
     text,
     size: 6,
@@ -58,8 +89,12 @@ export default definePage(import.meta.url, {
     brightness: 0,
     shuffle: false,
     repeat: true,
+    // Autoplay on: the playlist runs through. Off (`select`): the current video
+    // repeats. Once toggled, the page store wins over this value.
+    autoplay: true,
     showTitle: true,
     titleMs: 2500,
+    indicatorMs: 2000,
     // Playback is paused when the page has not been rendered for this long, so
     // a page that is merely paged over does not keep a decoder busy.
     idleTimeout: 5000,
@@ -70,31 +105,31 @@ export default definePage(import.meta.url, {
     threads: 2,
   },
 
-  async render({ action, settings, store, log, framerate }) {
+  async render({ action, settings, assets, store, log, framerate }) {
     const stream = streamFor({ settings, store, log });
 
-    // left/right step the playlist, select pauses and resumes playback.
+    // left/right step the playlist, select toggles autoplay (run the playlist
+    // through, or repeat the current video) — the gifs vocabulary, one level
+    // down.
     if (action === 'left') stream.previous();
     else if (action === 'right') stream.next();
-    else if (action === 'select') stream.toggle();
-
-    stream.touch(framerate);
-
-    const frame = stream.frame();
-    if (frame) {
-      drawAsset({ imageData: frame.imageData }, 0, 0);
-    } else {
-      const { phase } = stream.status();
-      renderText({
-        text: settings.playlist ? phase : 'No playlist',
-        size: 6,
-        x: 4,
-        y: 26,
-        align: 'left',
-        color: '#8899ff',
-      });
+    else if (action === 'select') {
+      await stream.toggleAutoplay();
+      await store.set('indicator', Date.now());
     }
 
-    drawTitle(stream.status(), settings);
+    stream.touch(framerate);
+    drawFrame(stream, { placeholder: true });
+    drawIndicator(stream, { assets, settings, store });
+    drawTitle(stream, { settings });
+  },
+
+  // `backdrop: true`: while youtube is the selected backdrop, this frame is
+  // what every other page is composited over. No indicator and no title — those
+  // belong to the page the user is looking at.
+  backdrop({ settings, store, log, framerate }) {
+    const stream = streamFor({ settings, store, log });
+    stream.touch(framerate);
+    drawFrame(stream, { placeholder: false });
   },
 });

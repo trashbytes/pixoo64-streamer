@@ -51,6 +51,7 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
     state,
     pageCount: () => pages.length,
     onPageChange: () => rotation?.reset(),
+    onBackdrop: () => toggleBackdrop(),
     log: createLogger('control'),
   });
 
@@ -114,6 +115,10 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
   });
 
   async function injectAction(action) {
+    if (action === 'backdrop') {
+      await toggleBackdrop();
+      return;
+    }
     if (action === 'next_page' || action === 'prev_page') {
       const delta = action === 'next_page' ? 1 : -1;
       await advancePage({ db: state.db, pageCount: pages.length, delta });
@@ -124,12 +129,85 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
     state.action = action;
   }
 
-  function drawBackground(page) {
-    if (!page.background || backgrounds.count() === 0) return;
-    const current = backgrounds.current();
-    if (current) {
-      drawAsset(current.frames, 0, 0, frame);
+  // The render context a page gets. Rebuilt per call because `store` and `log`
+  // are per-call objects (a page must never cache them).
+  function pageContext(page, action) {
+    return {
+      frame,
+      action,
+      entities: state.entities,
+      settings: page.settings,
+      assets: page.assets,
+      store: state.store(page.name),
+      pager,
+      resolution,
+      framerate: page.framerate,
+      background: backgrounds,
+      homeassistant: {
+        configured: homeassistantConfigured,
+        connected: homeassistant.status().connected,
+      },
+      log: createLogger(`page:${page.name}`),
+    };
+  }
+
+  // The page that is drawn behind the others, or null for the gif registry.
+  // The page on screen never draws itself as its own backdrop.
+  function backdropSource() {
+    const name = state.db.data.backdrop;
+    if (!name) return null;
+    const candidate = pages.find((page) => page.name === name);
+    if (!candidate || !candidate.definition.backdrop) return null;
+    return candidate === currentPage() ? null : candidate;
+  }
+
+  let backdropErrorAt = 0;
+
+  // Only pages that declare `background: true` get a backdrop: a page that
+  // covers the whole panel would draw it and hide it in the same frame.
+  async function drawBackdrop(page) {
+    if (!page.background) return;
+
+    const source = backdropSource();
+    if (!source) {
+      if (backgrounds.count() > 0) {
+        const current = backgrounds.current();
+        if (current) drawAsset(current.frames, 0, 0, frame);
+      }
+      return;
     }
+
+    try {
+      await source.definition.backdrop(pageContext(source, ''));
+    } catch (error) {
+      // Runs every frame, so the message is throttled: a broken backdrop must
+      // never stop the render loop or flood the log.
+      if (Date.now() - backdropErrorAt > 60000) {
+        backdropErrorAt = Date.now();
+        log.error(
+          `page "${source.name}" backdrop failed: ${error?.message ?? error}`,
+        );
+      }
+    }
+  }
+
+  // Select long press: the active page becomes (or stops being) the backdrop.
+  async function toggleBackdrop() {
+    const page = currentPage();
+    if (!page) return;
+    if (state.db.data.backdrop === page.name) {
+      state.db.data.backdrop = null;
+      log.info('backdrop cleared, the gif registry is used again');
+    } else if (page.definition.backdrop) {
+      state.db.data.backdrop = page.name;
+      log.info(`page "${page.name}" is drawn as the backdrop`);
+    } else {
+      log.warn(
+        `page "${page.name}" cannot be a backdrop (no backdrop() implementation)`,
+      );
+      return;
+    }
+    await state.db.write();
   }
 
   async function runFrame() {
@@ -154,30 +232,16 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
     state.action = '';
 
     clear();
-    drawBackground(page);
+    // The backdrop is part of the frame, so it settles before the page render
+    // does: one push per frame, never a half-composited one.
+    await drawBackdrop(page);
 
     if (page.definition.render) {
       // The frame is pushed only after render() settles, so a page may be
       // async and still never tear a frame (clear + background without the
       // overlay would otherwise reach the panel while the page awaits).
       try {
-        await page.definition.render({
-          frame,
-          action,
-          entities: state.entities,
-          settings: page.settings,
-          assets: page.assets,
-          store: state.store(page.name),
-          pager,
-          resolution,
-          framerate: page.framerate,
-          background: backgrounds,
-          homeassistant: {
-            configured: homeassistantConfigured,
-            connected: homeassistant.status().connected,
-          },
-          log: createLogger(`page:${page.name}`),
-        });
+        await page.definition.render(pageContext(page, action));
       } catch (error) {
         log.error(
           `page "${page.name}" render failed: ${error?.message ?? error}`,
@@ -218,8 +282,16 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
     currentPage,
     rotation,
     status() {
+      const backdropName = state.db.data.backdrop;
       return {
         activePage: currentPage()?.name ?? null,
+        backdrop:
+          backdropName &&
+          pages.some(
+            (page) => page.name === backdropName && page.definition.backdrop,
+          )
+            ? backdropName
+            : null,
         pages: pages.length,
         homeassistant: homeassistant.status(),
         display: { ...display.status(), rotation: rotation.status() },
