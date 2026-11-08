@@ -64,6 +64,16 @@ relative `page` shift, or a page action such as `select`).
   re-evaluates on every HA update (needed for sensors that keep the same value).
 - Event types are subscribed on demand from the trigger list; a subscription that cannot be
   established must be logged, never silent.
+- **The knob is an event entity, not the legacy sensor.** `sensor.knob_1_pixoo_action` stays
+  `unknown`; the real input is `event.knob_1_pixoo_action`, whose `event_type` names the
+  gesture and whose `direction` attribute carries up/down for `*_step` events. The legacy
+  joined names (`brightness_step_up`, `color_temperature_step_up`) never match — a trigger
+  written that way is silently dead, which is exactly how page switching stopped working.
+  Every fired action is logged at info level so a gesture with no matching trigger is visible.
+- **A turn can arrive as `color_temperature_step` or as `brightness_step`**, so the same
+  physical gesture can hit two different trigger families. The debounce is per entity, not per
+  trigger, so whichever comes first in the list wins — the order in `control.triggers` is part
+  of the behaviour, not cosmetics.
 
 ### Action vocabulary
 
