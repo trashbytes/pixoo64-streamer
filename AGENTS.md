@@ -288,6 +288,13 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   playing item itself was removed, its successor now sits in that slot. A failed read
   keeps the old list — the panel must never stop to refresh — and the stored list
   (`refreshHours`) is only a boot cache, not the source of truth.
+- **A step is a request, not an abort.** `next()`/`previous()` kill the *player* so the
+  knob is not delayed by the rest of the video; they must not kill an in-flight
+  `yt-dlp` (the playlist read or a resolve) — that turns the step into `exit null`, a
+  retry and an extra advance, and a burst of gestures bounces between the items. The
+  loop honours the pending step at its checkpoints: at the top (after the playlist
+  re-read) and right after a resolve, before the item starts. A step also clears
+  `title`, or the next frame announces the video it just left.
 - **`youtube` decodes with one ffmpeg child per item and `-re` is mandatory.** Without
   `-re` ffmpeg drains the whole file in seconds and the panel jumps to the end; the ffmpeg
   output rate is pinned to the page `framerate` (5), so raising the framerate also raises

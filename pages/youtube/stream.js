@@ -306,7 +306,9 @@ export function createYouTubeStream({ settings, store, log }) {
       if (list.length === 0) throw new Error('playlist is empty');
       return list;
     } catch (error) {
-      log.warn(`playlist fetch failed: ${error?.message ?? error}`);
+      // A read that was aborted by stop() is not a failure: the page is being
+      // left, and the list just stays as it is.
+      if (running) log.warn(`playlist fetch failed: ${error?.message ?? error}`);
       return null;
     }
   }
@@ -486,6 +488,9 @@ export function createYouTubeStream({ settings, store, log }) {
     positionBase = 0;
     lastPosition = 0;
     attempts = 0;
+    // The old title is no longer what the panel shows: drop it, or the next
+    // frame announces the video that was stepped away from.
+    title = '';
     titleAt = 0;
   }
 
@@ -525,6 +530,7 @@ export function createYouTubeStream({ settings, store, log }) {
     positionBase = 0;
     lastPosition = 0;
     attempts = 0;
+    title = '';
     titleAt = 0;
     return true;
   }
@@ -568,9 +574,14 @@ export function createYouTubeStream({ settings, store, log }) {
       try {
         url = await resolve(item.id);
       } catch (error) {
-        log.warn(`could not resolve ${item.id}: ${error?.message ?? error}`);
+        if (running) {
+          log.warn(`could not resolve ${item.id}: ${error?.message ?? error}`);
+        }
       }
       if (!running) break;
+      // A step that arrived while the item was being resolved: take it now, so
+      // the knob does not start a video it is already stepping past.
+      if (skip !== 0) continue;
 
       if (!url) {
         if (exhausted()) {
@@ -658,6 +669,10 @@ export function createYouTubeStream({ settings, store, log }) {
     start();
   }
 
+  // Stops the player so the step is not delayed by the rest of the video. A
+  // fetch that is already in flight (the playlist read or a resolve) is left
+  // alone: the step is applied at the next checkpoint of the loop, and killing
+  // the fetch would turn the step into a failed read and a retry.
   function next() {
     if (items.length === 0) return;
     skip = 1;
@@ -666,7 +681,6 @@ export function createYouTubeStream({ settings, store, log }) {
       return;
     }
     killChild();
-    killTool();
   }
 
   function previous() {
@@ -677,7 +691,6 @@ export function createYouTubeStream({ settings, store, log }) {
       return;
     }
     killChild();
-    killTool();
   }
 
   // `select`: autoplay on (playlist runs through) / off (current video repeats).
