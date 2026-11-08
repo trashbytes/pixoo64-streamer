@@ -107,6 +107,48 @@ test('a backdrop page is drawn under the page on screen', async (t) => {
   assert.deepEqual(pixel(frame, 32, 32), [255, 0, 0, 255], 'backdrop pixel');
 });
 
+// "BG off" must leave the page on its own pixels: no implicit gif, no page
+// rendered behind it — that is what makes a backdrop switch free the decoder.
+test('no backdrop draws nothing behind the pages', async (t) => {
+  const pagesDir = writePages();
+  let framePromise = null;
+
+  const app = await bootApp({
+    homeassistant: false,
+    pagesDir,
+    beforeStart: async (handle) => {
+      handle.state.db.data.page = 1; // "front": a green corner, nothing else
+      handle.state.db.data.backdrop = null;
+      framePromise = waitForFrame(handle.display.streamBus);
+    },
+  });
+  t.after(async () => {
+    await app.stop();
+    fs.rmSync(pagesDir, { recursive: true, force: true });
+  });
+
+  const frame = (await framePromise).data;
+  assert.deepEqual(pixel(frame, 2, 2), [0, 255, 0, 255], 'front page corner');
+
+  // Count opaque pixels: the page paints exactly its 8x8 corner, so any other
+  // opaque pixel would have to come from a backdrop that must not be drawn.
+  const painted = [];
+  for (let y = 0; y < 64; y += 1) {
+    for (let x = 0; x < 64; x += 1) {
+      if (frame[(y * 64 + x) * 4 + 3] !== 0) painted.push(`${x},${y}`);
+    }
+  }
+  assert.equal(painted.length, 8 * 8, 'only the page itself may be painted');
+  assert.equal(
+    painted.every((coordinate) => {
+      const [x, y] = coordinate.split(',').map(Number);
+      return x < 8 && y < 8;
+    }),
+    true,
+    'nothing outside the page corner may be painted',
+  );
+});
+
 // The panel has no status line: a global action must confirm itself, or the
 // long press looks like nothing happened.
 test('a backdrop change draws a confirmation over the current page', async (t) => {

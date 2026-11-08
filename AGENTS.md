@@ -127,8 +127,14 @@ press on the panel.
   page's `render()` while another page is on screen.
 - Only pages with `background: true` get a backdrop drawn under them; a page that
   covers the whole panel would paint it over in the same frame.
-- The active page never draws itself as its own backdrop. With no page selected
-  the gif registry is drawn, which is the pre-backdrop behaviour.
+- The active page never draws itself as its own backdrop. `null` means **no**
+  backdrop: nothing is drawn behind the pages (never an implicit gif), which is how
+  a page ends up on plain black. `gifs` is only the seed value of a fresh state
+  file, and turning a backdrop off sets `null`, not back to `gifs`.
+- The selection is a single page name, so enabling one backdrop replaces the
+  previous one. Everything a backdrop owns stops with it: a page that is no longer
+  the backdrop stops being rendered, and the `youtube` page's decode is stopped by
+  its idle watchdog within `idleTimeout`.
 - A backdrop runs at the **current** page's framerate (one pushed frame per
   tick), and a throwing backdrop is logged once a minute, never crashing the
   loop.

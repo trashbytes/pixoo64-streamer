@@ -113,7 +113,10 @@ consumption — actions belong to the page the user is looking at. The frame sti
 runs at the current page's framerate and must not block.
 
 Selecting and clearing the backdrop is the global `backdrop` action (select long
-press); `db.data.backdrop` holds the page name or `null` for the gif registry.
+press); `db.data.backdrop` holds the page name, or `null` for **no** backdrop —
+then nothing is drawn behind the pages and each one shows only what it paints.
+Enabling a backdrop replaces the previous one, so a page that loses the role
+stops being rendered at all.
 
 ### Drawing helpers
 

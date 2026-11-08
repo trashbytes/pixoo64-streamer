@@ -4,13 +4,7 @@
 
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import {
-  context,
-  resolution,
-  clear,
-  drawAsset,
-  renderText,
-} from '#core/canvas.js';
+import { context, resolution, clear, renderText } from '#core/canvas.js';
 import { createState } from '#core/state.js';
 import { createBackgroundRegistry } from '#core/background.js';
 import { pager, advancePage } from '#core/pager.js';
@@ -162,8 +156,9 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
     };
   }
 
-  // The page that is drawn behind the others, or null for the gif registry.
-  // The page on screen never draws itself as its own backdrop.
+  // The page that is drawn behind the others, or null when no backdrop is
+  // selected (nothing is drawn then — never an implicit gif). The page on
+  // screen never draws itself as its own backdrop.
   function backdropSource() {
     const name = state.db.data.backdrop;
     if (!name) return null;
@@ -180,13 +175,7 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
     if (!page.background) return;
 
     const source = backdropSource();
-    if (!source) {
-      if (backgrounds.count() > 0) {
-        const current = backgrounds.current();
-        if (current) drawAsset(current.frames, 0, 0, frame);
-      }
-      return;
-    }
+    if (!source) return;
 
     try {
       await source.definition.backdrop(pageContext(source, ''));
@@ -207,9 +196,10 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
     const page = currentPage();
     if (!page) return;
     if (state.db.data.backdrop === page.name) {
+      // No fallback to the gif registry: off means the pages draw on nothing.
       state.db.data.backdrop = null;
       backdropNotice = { text: 'BG off', color: '#ffffff', at: Date.now() };
-      log.info('backdrop cleared, the gif registry is used again');
+      log.info('backdrop cleared, no page is drawn behind the others');
     } else if (page.definition.backdrop) {
       state.db.data.backdrop = page.name;
       backdropNotice = { text: 'BG on', color: '#00ff00', at: Date.now() };
