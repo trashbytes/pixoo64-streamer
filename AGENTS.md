@@ -84,11 +84,26 @@ step or pause ignores them. New pages follow this table instead of inventing act
 | --- | --- |
 | `next_page` / `prev_page` | Global: move the page index. Handled before the page runs, so a page never sees them. |
 | `right` / `left` | The page's own item, one step forward/back: gifs steps the background, clock the watchface, weather the bottom strip view. A manual step restarts that page's timer. |
-| `select` | Play/pause the page's automatic advance: gifs toggles the background autoplay, weather the strip rotation, youtube the playlist autoplay (off = the current video repeats). The state lives in the page `store`, the config value is only the initial state, and the page shows `play.png`/`pause.png` in the bottom-right corner for two seconds. |
+| `select` | Play/pause the page's automatic advance: gifs toggles the background autoplay, weather the strip rotation, youtube the playlist autoplay (off = the current video repeats). The state lives in the page `store`, the config value is only the initial state, and the page answers with a toast (`Play` / `Pause`). |
 | `backdrop` | Global: the active page becomes the backdrop of every other page, or stops being it. Only pages that declare `backdrop: true` may be selected; on any other page the action is a warning in the log. |
 
 Anything else is a page-specific extra. The browser preview mirrors the vocabulary: `◀ ▶`
 send `prev_page`/`next_page`, `⟲ ⏯ ⟳` send `left`/`select`/`right`.
+
+### Feedback: toasts
+
+The panel has no status line, so an interaction that is not self-evident answers
+with a **toast** (`src/core/toast.js`, `toast(text)` + `drawToast()`): white
+size-6 text in a tinted box along the bottom edge. The app draws it after the
+page has rendered, so nothing paints over it and it survives a page change.
+
+- The box keeps a 2 px gap to the left, right and bottom edge, spans the whole
+  width and grows upward when the message wraps.
+- Text only — no icon assets, and no colour: the message carries the state
+  (`Play` / `Pause`), the background a step selected, or `BG on` / `BG off` /
+  `No BG` for the backdrop.
+- The tint is baked into the pixels, not an `rgba()` fill: the hardware driver
+  pushes RGB only, so a translucent box would reach the panel as solid black.
 
 One documented exception: on `maze`, `left`/`right` turn the camera 90° in place and `select`
 generates a new maze (the walk is never paused, so the page has nothing to play/pause). Do not
@@ -123,6 +138,10 @@ press on the panel.
   `backdrop(context)` function; the loader ignores the flag (with a warning) on a
   page that has no such function, so a typo cannot put an empty frame under
   everything.
+- **A backdrop provider must also paint its own content in `render()`**: the
+  active page never receives its own `backdrop()` call, so a page that only
+  paints in `backdrop()` is black while it is on screen. `gifs` draws the
+  current gif and `youtube` its video frame in both paths.
 - `backdrop()` draws a complete frame, not an overlay: it runs instead of the
   page's `render()` while another page is on screen.
 - Only pages with `background: true` get a backdrop drawn under them; a page that

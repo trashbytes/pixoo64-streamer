@@ -1,7 +1,6 @@
 import { definePage } from '#pages/page-kit.js';
 import { drawAsset } from '#core/canvas.js';
-
-const INDICATOR_MS = 2000;
+import { toast } from '#core/toast.js';
 
 export default definePage(import.meta.url, {
   defaults: {
@@ -30,31 +29,29 @@ export default definePage(import.meta.url, {
     }
   },
 
-  async render({ action, assets, store, background }) {
-    if (
-      action === 'switch' ||
-      action === 'left' ||
-      action === 'right' ||
-      action === 'select'
-    ) {
-      await store.set('indicator', Date.now());
-    }
+  async render({ action, frame, background }) {
     if (action === 'left') {
       await background.select(-1);
-    }
-    if (action === 'right') {
+    } else if (action === 'right') {
       await background.select(1);
-    }
-    if (action === 'select') {
+    } else if (action === 'select') {
       await background.toggleAutoplay();
     }
 
-    if (Date.now() - store.get('indicator', 0) < INDICATOR_MS) {
-      if (background.autoplay()) {
-        drawAsset(assets['play.png'], 54, 53);
-      } else {
-        drawAsset(assets['pause.png'], 53, 53);
-      }
+    // The active page never receives its own backdrop(), so the page paints the
+    // gif itself: standing on it must show the gif, whether the backdrop
+    // selection is gifs, another page or nothing.
+    const current = background.current();
+    if (current) drawAsset(current.frames, 0, 0, frame);
+
+    // A step names the background that is now behind the pages; the select
+    // press reports the autoplay state it just toggled.
+    if (action === 'left' || action === 'right' || action === 'switch') {
+      // Registered names keep their file extension, which is noise on a toast.
+      const name = background.name()?.replace(/\.gif$/i, '');
+      if (name) toast(name.charAt(0).toUpperCase() + name.slice(1));
+    } else if (action === 'select') {
+      toast(background.autoplay() ? 'Play' : 'Pause');
     }
   },
 });

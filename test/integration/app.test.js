@@ -36,6 +36,35 @@ test('frames arrive on /stream', async (t) => {
   assert.equal(frames[0].length, 64 * 64 * 4);
 });
 
+// A page that declares `backdrop: true` is still a normal page — the app never
+// calls a page's own backdrop(), so it must paint itself while it is on screen
+// instead of leaving a black panel.
+test('the gifs page paints its gif while it is the active page', async (t) => {
+  const app = await bootApp({
+    homeassistant: false,
+    beforeStart: (handle) => {
+      handle.state.db.data.page = handle.pages.findIndex(
+        (page) => page.name === 'gifs',
+      );
+      // No backdrop at all: the page's own render has to supply the pixels.
+      handle.state.db.data.backdrop = null;
+    },
+  });
+  t.after(() => app.stop());
+
+  const client = collectFrames(app.port);
+  t.after(() => client.close());
+
+  const frames = await client.waitForFrames(2);
+  const painted = frames.some((frame) => {
+    for (let i = 0; i < frame.length; i += 4) {
+      if (frame[i] || frame[i + 1] || frame[i + 2]) return true;
+    }
+    return false;
+  });
+  assert.equal(painted, true, 'the active gifs page must draw the gif');
+});
+
 test('a Home Assistant state change switches the page', async (t) => {
   const app = await bootApp({
     control: {
@@ -101,8 +130,8 @@ test('a matching event_type already present before boot does not fire a state tr
 
   const status = await statusOf(app.port);
   assert.equal(status.activePage, 'gifs');
-  // The gifs page records a `select` action in its store; no action arrived.
-  assert.equal(app.app.state.db.data.pages?.gifs?.indicator, undefined);
+  // A 'select' would toggle the gifs page's autoplay; no action arrived.
+  assert.equal(app.app.state.db.data.autoplay, false);
 });
 
 test('a Home Assistant event switches the page', async (t) => {

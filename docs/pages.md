@@ -112,6 +112,11 @@ newest video frame. The context carries no `action` and no `entities`
 consumption — actions belong to the page the user is looking at. The frame still
 runs at the current page's framerate and must not block.
 
+A backdrop provider must **also paint its own content in `render()`**: the active
+page never receives its own `backdrop()` call, so a page that only draws in
+`backdrop()` is black while it is on screen. `render()` paints regardless of the
+current backdrop selection (gifs, another page, or none).
+
 Selecting and clearing the backdrop is the global `backdrop` action (select long
 press); `db.data.backdrop` holds the page name, or `null` for **no** backdrop —
 then nothing is drawn behind the pages and each one shows only what it paints.
@@ -134,6 +139,26 @@ Pages never touch the canvas directly. They import the drawing helpers from
 - `drawText(...)` — the single-line primitive underneath `renderText`.
 - `pager` — re-exported here as well, so one import supplies everything.
 - `noDataReason(...)` / `drawNoData(...)` — the shared no-data guard, see below.
+
+### Feedback: toasts
+
+An interaction that the page does not already show answers with a **toast** —
+white size-6 text in a tinted black box along the bottom edge of the panel,
+drawn by the app after the page render and removed after 3 s:
+
+```js
+import { toast } from '#core/toast.js';
+
+// inside render(), for the gesture that just arrived
+if (action === 'select') toast(playing ? 'Play' : 'Pause');
+```
+
+The box keeps a 2 px gap to the left, right and bottom edge, spans the whole
+width and grows upward when the message wraps. It is text only: no icon assets
+and no colour, because the panel is 64 px wide and a glyph reads better than a
+sprite. Post one toast per gesture that has no visible result of its own; a
+change the page draws (a new item, a redrawn chart) needs none. The app's global
+`backdrop` action uses the same path (`BG on` / `BG off` / `No BG`).
 
 ### No-data messages
 

@@ -1,5 +1,6 @@
 import { definePage } from '#pages/page-kit.js';
 import { drawAsset, renderText } from '#core/canvas.js';
+import { toast } from '#core/toast.js';
 import { createYouTubeStream } from './stream.js';
 
 // One stream per page instance. The cache is keyed by `settings`: the loader
@@ -34,19 +35,6 @@ function drawFrame(stream, { placeholder }) {
     align: 'left',
     color: '#8899ff',
   });
-}
-
-// Play/pause in the bottom-right corner for two seconds after `select` — the
-// same indicator the gifs page shows.
-function drawIndicator(stream, { assets, settings, store }) {
-  if (Date.now() - Number(store.get('indicator', 0)) >= settings.indicatorMs) {
-    return;
-  }
-  if (stream.autoplay()) {
-    drawAsset(assets['play.png'], 54, 53);
-  } else {
-    drawAsset(assets['pause.png'], 53, 53);
-  }
 }
 
 // The item title for the first seconds of a video: the panel is 64x64, so the
@@ -94,7 +82,6 @@ export default definePage(import.meta.url, {
     autoplay: true,
     showTitle: true,
     titleMs: 2500,
-    indicatorMs: 2000,
     // Playback is paused when the page has not been rendered for this long, so
     // a page that is merely paged over does not keep a decoder busy.
     idleTimeout: 5000,
@@ -105,22 +92,24 @@ export default definePage(import.meta.url, {
     threads: 2,
   },
 
-  async render({ action, settings, assets, store, log, framerate }) {
+  async render({ action, settings, store, log, framerate }) {
     const stream = streamFor({ settings, store, log });
 
     // left/right step the playlist, select toggles autoplay (run the playlist
     // through, or repeat the current video) — the gifs vocabulary, one level
-    // down.
+    // down. The toast reports the state; the title overlay reports the item.
     if (action === 'left') stream.previous();
     else if (action === 'right') stream.next();
     else if (action === 'select') {
       await stream.toggleAutoplay();
-      await store.set('indicator', Date.now());
+      toast(stream.autoplay() ? 'Play' : 'Pause');
     }
 
     stream.touch(framerate);
+    // The active page never gets its own backdrop() call, so render() paints
+    // the video itself — being on this page shows the video whether it is the
+    // selected backdrop, another page or nothing.
     drawFrame(stream, { placeholder: true });
-    drawIndicator(stream, { assets, settings, store });
     drawTitle(stream, { settings });
   },
 

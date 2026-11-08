@@ -3,6 +3,7 @@ import { resolution, drawBox, drawAsset, drawText, renderText, pager } from '#co
 import { RAIN_THRESHOLD, readNowcast, timingLabel } from './rain.js';
 import { readHourly, range } from './temp.js';
 import { formatHour } from './time.js';
+import { toast } from '#core/toast.js';
 
 // How long before the right column swaps between humidity and forecast (ms).
 const DISPLAY_SWAP_MS = 10 * 1000;
@@ -11,6 +12,8 @@ const FORECAST_COUNT = 4;
 
 // The two views of the bottom strip.
 const VIEWS = ['days', 'rain', 'temp'];
+// The toast label per view, in the same order.
+const VIEW_LABELS = ['Days', 'Rain', 'Temp'];
 const VIEW_DAYS = 0;
 const VIEW_RAIN = 1;
 
@@ -21,7 +24,6 @@ const RAIN_PLOT_BOTTOM = 56;
 const RAIN_PLOT_HEIGHT = 14;
 const RAIN_BASELINE_Y = 57;
 const RAIN_LEGEND_BASELINE = 63;
-const INDICATOR_MS = 2000;
 
 // The temperature curve keeps the two rows below the plot for its legend, so it
 // plots a pixel higher than the bars and draws no baseline of its own — the
@@ -325,15 +327,14 @@ export default definePage(import.meta.url, {
       stripAt = now;
       moved = true;
       await store.set('stripPlaying', playing);
+      toast(playing ? 'Play' : 'Pause');
     }
     if (action === 'left' || action === 'right') {
       stripView = pager(stripView + (action === 'right' ? 1 : -1), VIEWS.length);
       stripAt = now;
       moved = true;
       await store.set('stripView', stripView);
-    }
-    if (action === 'select' || action === 'left' || action === 'right') {
-      await store.set('stripIndicator', now);
+      toast(VIEW_LABELS[stripView]);
     }
     if (stripAt === 0) {
       // First run after the feature was added: start the countdown without
@@ -507,12 +508,6 @@ export default definePage(import.meta.url, {
       );
     } else {
       drawTempView(entities[settings.temp_forecast_entity], settings.timezone);
-    }
-
-    // Feedback for `select`, the same transient corner icon the gifs page shows.
-    if (Date.now() - (Number(store.get('stripIndicator', 0)) || 0) < INDICATOR_MS) {
-      const icon = assets[playing ? 'play.png' : 'pause.png'];
-      if (icon) drawAsset(icon, resolution.x - 2 - icon.width, 63 - icon.height + 1);
     }
   },
 });
