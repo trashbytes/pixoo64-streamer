@@ -20,6 +20,10 @@ const LINE_HEIGHT = 7;
 const BASELINE = 6;
 // How much of the panel shows through the box.
 const TINT = 0.25;
+// The panel is 64 px tall: a message longer than this would hide the page it
+// reports on, so the rest is cut with an ellipsis.
+const MAX_LINES = 3;
+const ELLIPSIS = '...';
 
 let current = null; // { lines, at }
 
@@ -27,9 +31,19 @@ function measure(text) {
   return Math.round(drawText({ mode: 'measure', text, size: SIZE }).width);
 }
 
+// Shorten one line until it plus the ellipsis fits. Whole words go first; a
+// single word that is too long for the box is cut by character.
+function ellipsize(line, limit) {
+  let text = line;
+  while (text && measure(`${text}${ELLIPSIS}`) > limit) {
+    text = text.includes(' ') ? text.replace(/\s+\S+$/, '') : text.slice(0, -1);
+  }
+  return `${text}${ELLIPSIS}`;
+}
+
 // Words are wrapped, and a word that is wider than the whole line is broken by
 // character — a toast must never run out of the box.
-function wrap(text) {
+function wrap(text, maxLines) {
   const limit = resolution.x - MARGIN * 2 - PADDING_X * 2;
   const lines = [];
   let line = '';
@@ -50,14 +64,24 @@ function wrap(text) {
     line = candidate;
   }
   if (line) lines.push(line);
-  return lines;
+
+  if (lines.length <= maxLines) return lines;
+  const kept = lines.slice(0, maxLines);
+  kept[maxLines - 1] = ellipsize(kept[maxLines - 1], limit);
+  return kept;
 }
 
 // Post a message; it replaces whatever is on screen and stays for TOAST_MS.
-export function toast(text) {
-  const value = String(text ?? '').trim();
+// `lines` caps the box height: a title gets two, a short status one.
+export function toast(text, { lines = MAX_LINES } = {}) {
+  // The bitmap font has no glyphs above Latin-1, so anything else is dropped
+  // instead of drawn as boxes (renderText does the same).
+  const value = String(text ?? '')
+    .replace(/[^\u0000-\u00FF]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!value) return;
-  current = { lines: wrap(value), at: Date.now() };
+  current = { lines: wrap(value, Math.max(1, lines)), at: Date.now() };
 }
 
 function tint(top, width, height) {

@@ -151,14 +151,19 @@ import { toast } from '#core/toast.js';
 
 // inside render(), for the gesture that just arrived
 if (action === 'select') toast(playing ? 'Play' : 'Pause');
+
+// a long line (a video title) may be capped to two lines
+toast(title, { lines: 2 });
 ```
 
 The box keeps a 2 px gap to the left, right and bottom edge, spans the whole
-width and grows upward when the message wraps. It is text only: no icon assets
-and no colour, because the panel is 64 px wide and a glyph reads better than a
-sprite. Post one toast per gesture that has no visible result of its own; a
-change the page draws (a new item, a redrawn chart) needs none. The app's global
-`backdrop` action uses the same path (`BG on` / `BG off` / `No BG`).
+width and grows upward when the message wraps — but never past three lines: the
+rest is cut with an ellipsis, because the panel is only 64 px tall. It is text
+only: no icon assets and no colour, because a glyph reads better than a sprite.
+Post one toast per gesture that has no visible result of its own; a change the
+page draws (a new item, a redrawn chart) needs none. The app's global `backdrop`
+action uses the same path (`BG on` / `BG off` / `No BG`), and `youtube` reports
+its decoder phases and item titles that way.
 
 ### No-data messages
 

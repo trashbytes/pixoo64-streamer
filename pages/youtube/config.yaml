@@ -42,8 +42,7 @@ settings:
   repeat: true
   autoplay: true   # on: the playlist runs through; select switches it off and
                    # the current video repeats (the store wins once toggled)
-  showTitle: true # item title for the first seconds of every video
-  titleMs: 2500
+  showTitle: true # announce the item title as a toast when a video starts
   idleTimeout: 5000  # pause playback when the page has not been rendered this long
   retryDelay: 5000   # wait before retrying a failed item
   maxRetries: 2      # attempts per item before stepping to the next one

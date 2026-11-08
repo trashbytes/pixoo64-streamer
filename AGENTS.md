@@ -101,7 +101,10 @@ page has rendered, so nothing paints over it and it survives a page change.
   width and grows upward when the message wraps.
 - Text only — no icon assets, and no colour: the message carries the state
   (`Play` / `Pause`), the background a step selected, or `BG on` / `BG off` /
-  `No BG` for the backdrop.
+  `No BG` for the backdrop. `youtube` announces its decoder phases and the item
+  title this way; a title gets two lines, a status one.
+- The box never grows past three lines: a longer message is cut with an ellipsis
+  (`toast(text, { lines })` caps it per call).
 - The tint is baked into the pixels, not an `rgba()` fill: the hardware driver
   pushes RGB only, so a translucent box would reach the panel as solid black.
 

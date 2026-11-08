@@ -1,5 +1,5 @@
 import { definePage } from '#pages/page-kit.js';
-import { drawAsset, renderText } from '#core/canvas.js';
+import { drawAsset } from '#core/canvas.js';
 import { toast } from '#core/toast.js';
 import { createYouTubeStream } from './stream.js';
 
@@ -8,6 +8,9 @@ import { createYouTubeStream } from './stream.js';
 // `log` are new objects on every frame (keying on them would spawn a decoder
 // and a watchdog per frame).
 const streams = new WeakMap();
+// What the user has already been told, per page instance: the stream phase and
+// the item whose title was announced. Keyed on `settings` for the same reason.
+const announced = new WeakMap();
 
 function streamFor({ settings, store, log }) {
   let stream = streams.get(settings);
@@ -18,46 +21,43 @@ function streamFor({ settings, store, log }) {
   return stream;
 }
 
-function drawFrame(stream, { placeholder }) {
+// Only the video itself is drawn. Every message the page has — a decoder phase,
+// a failure, the item title — goes to the toast instead of a placeholder line,
+// so the panel speaks one language.
+function drawFrame(stream) {
   const frame = stream.frame();
   if (frame) {
     drawAsset({ imageData: frame.imageData }, 0, 0);
-    return;
   }
-  if (!placeholder) return;
-
-  const { phase } = stream.status();
-  renderText({
-    text: phase,
-    size: 6,
-    x: 4,
-    y: 26,
-    align: 'left',
-    color: '#8899ff',
-  });
 }
 
-// The item title for the first seconds of a video: the panel is 64x64, so the
-// text is cut instead of wrapped, and the background box keeps it readable over
-// bright footage.
-function drawTitle(stream, { settings }) {
-  if (!settings.showTitle) return;
-  const { title, titleAt } = stream.status();
-  if (!title || !titleAt) return;
-  if (Date.now() - titleAt > settings.titleMs) return;
+// 'playing' needs no message (the video is the message) and 'idle' only happens
+// while the page is not being rendered.
+const QUIET_PHASES = new Set(['playing', 'idle']);
 
-  const limit = 34;
-  const text = title.length > limit ? `${title.slice(0, limit - 3)}...` : title;
-  renderText({
-    text,
-    size: 6,
-    x: 2,
-    y: 50,
-    align: 'left',
-    color: '#fff',
-    background: '#000',
-    linebreak: 60,
-  });
+// Announces a phase change and a newly started item. Both are announced once,
+// never per frame: a toast that is re-posted every frame would never expire.
+function announce(stream, { settings }) {
+  let seen = announced.get(settings);
+  if (!seen) {
+    seen = { phase: '', titleAt: 0 };
+    announced.set(settings, seen);
+  }
+  const { phase, title, titleAt } = stream.status();
+
+  if (phase !== seen.phase) {
+    seen.phase = phase;
+    if (!QUIET_PHASES.has(phase)) {
+      toast(phase.charAt(0).toUpperCase() + phase.slice(1));
+    }
+  }
+
+  // The title is long by nature — two lines are enough to recognise it, and the
+  // toast cuts the rest.
+  if (settings.showTitle && title && titleAt !== seen.titleAt) {
+    seen.titleAt = titleAt;
+    toast(title, { lines: 2 });
+  }
 }
 
 export default definePage(import.meta.url, {
@@ -80,8 +80,8 @@ export default definePage(import.meta.url, {
     // Autoplay on: the playlist runs through. Off (`select`): the current video
     // repeats. Once toggled, the page store wins over this value.
     autoplay: true,
+    // The item title is announced as a toast by default.
     showTitle: true,
-    titleMs: 2500,
     // Playback is paused when the page has not been rendered for this long, so
     // a page that is merely paged over does not keep a decoder busy.
     idleTimeout: 5000,
@@ -97,7 +97,7 @@ export default definePage(import.meta.url, {
 
     // left/right step the playlist, select toggles autoplay (run the playlist
     // through, or repeat the current video) — the gifs vocabulary, one level
-    // down. The toast reports the state; the title overlay reports the item.
+    // down.
     if (action === 'left') stream.previous();
     else if (action === 'right') stream.next();
     else if (action === 'select') {
@@ -109,16 +109,16 @@ export default definePage(import.meta.url, {
     // The active page never gets its own backdrop() call, so render() paints
     // the video itself — being on this page shows the video whether it is the
     // selected backdrop, another page or nothing.
-    drawFrame(stream, { placeholder: true });
-    drawTitle(stream, { settings });
+    drawFrame(stream);
+    announce(stream, { settings });
   },
 
   // `backdrop: true`: while youtube is the selected backdrop, this frame is
-  // what every other page is composited over. No indicator and no title — those
-  // belong to the page the user is looking at.
+  // what every other page is composited over. No toast — messages belong to the
+  // page the user is looking at.
   backdrop({ settings, store, log, framerate }) {
     const stream = streamFor({ settings, store, log });
     stream.touch(framerate);
-    drawFrame(stream, { placeholder: false });
+    drawFrame(stream);
   },
 });
