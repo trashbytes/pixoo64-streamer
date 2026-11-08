@@ -13,6 +13,13 @@ const HEIGHT = 64;
 const FRAME_BYTES = WIDTH * HEIGHT * 3;
 const WATCHDOG_MS = 1000;
 
+// Downscale kernels that cannot ring: `neighbor` takes one source pixel per LED
+// (hard pixel edges, some aliasing) and `area` averages a box (alias-free but
+// soft). Every sharper kernel in swscale — bicubic, spline, lanczos, sinc —
+// overshoots at edges, which on a 64px panel shows as halos. There is no third
+// option: sharpness without ringing is sampling, not filtering.
+const SCALERS = new Set(['area', 'neighbor']);
+
 function clamp01(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return 0.5;
@@ -37,11 +44,13 @@ export function buildFilter({
   contrast = 1,
   saturation = 1,
   brightness = 0,
+  scaler = 'neighbor',
 } = {}) {
+  const flags = SCALERS.has(scaler) ? scaler : 'neighbor';
   const parts = [`fps=${number(fps, 5)}`];
   if (mode === 'fit') {
     parts.push(
-      `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease:flags=area`,
+      `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease:flags=${flags}`,
     );
     parts.push(`pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=black`);
   } else {
@@ -50,7 +59,7 @@ export function buildFilter({
     parts.push(
       `crop=w='min(iw,ih)':h='min(iw,ih)':x='(iw-min(iw,ih))*${clamp01(focusX).toFixed(3)}':y='(ih-min(iw,ih))*0.5'`,
     );
-    parts.push(`scale=${WIDTH}:${HEIGHT}:flags=area`);
+    parts.push(`scale=${WIDTH}:${HEIGHT}:flags=${flags}`);
   }
   if (contrast !== 1 || saturation !== 1 || brightness !== 0) {
     parts.push(
@@ -85,6 +94,7 @@ function normalize(settings) {
       'bv*[height<=360][vcodec^=avc1]/bv*[height<=360]/b[height<=360]',
     jsRuntime: settings.jsRuntime === null ? '' : (settings.jsRuntime ?? 'node'),
     mode: settings.mode === 'fit' ? 'fit' : 'square',
+    scaler: SCALERS.has(settings.scaler) ? settings.scaler : 'neighbor',
     focusX: clamp01(settings.focusX ?? 0.5),
     contrast: number(settings.contrast, 1),
     saturation: number(settings.saturation, 1),
@@ -348,6 +358,7 @@ export function createYouTubeStream({ settings, store, log }) {
       buildFilter({
         fps,
         mode: cfg.mode,
+        scaler: cfg.scaler,
         focusX: cfg.focusX,
         contrast: cfg.contrast,
         saturation: cfg.saturation,

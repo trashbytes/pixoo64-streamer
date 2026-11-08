@@ -251,6 +251,11 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   carries the install lines). yt-dlp breaks whenever YouTube changes the player, so the
   binary is a standalone `yt-dlp` in `/usr/local/bin` that can `-U` itself — never the
   Debian package, which lags by months. Without a playlist URL the page is inert and dark.
+- **Only two downscale kernels are allowed, and neither rings.** `neighbor` samples one source
+  pixel per LED (hard pixel edges, the pixel look) and `area` averages a box (alias-free but
+  soft); `buildFilter()` falls back to `neighbor` for anything else. bicubic, spline, lanczos
+  and sinc overshoot at edges, and on a 64px panel that overshoot is a visible halo — do not
+  "improve" the sharpness by adding them, and never add a sharpen filter to compensate.
 - **`youtube` decodes with one ffmpeg child per item and `-re` is mandatory.** Without
   `-re` ffmpeg drains the whole file in seconds and the panel jumps to the end; the ffmpeg
   output rate is pinned to the page `framerate` (5), so raising the framerate also raises
