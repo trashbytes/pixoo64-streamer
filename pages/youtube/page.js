@@ -77,7 +77,7 @@ export default definePage(import.meta.url, {
     brightness: 0,
     // Slight sharpening at panel size: the box average is alias-free but soft,
     // and cas (contrast-adaptive) restores the micro-contrast without ringing.
-    sharpen: 0.3,
+    sharpen: 0.5,
     shuffle: false,
     repeat: true,
     // Autoplay on: the playlist runs through. Off (`select`): the current video

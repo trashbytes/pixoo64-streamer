@@ -30,7 +30,7 @@ settings:
                   # box of source pixels (alias-free, slightly soft), neighbor
                   # takes one source pixel per LED (hard pixel edges, some
                   # aliasing). bicubic/spline/lanczos all ring.
-  sharpen: 0.3    # crispness at panel size (0 = off). Contrast-adaptive (cas):
+  sharpen: 0.5    # crispness at panel size (0 = off). Contrast-adaptive (cas):
                   # hard edges stay hard, no halo; 0.2-0.5 is the usable range,
                   # above that it starts to look etched. unsharp rings.
   focusX: 0.5     # 0 = keep the left edge of the square crop, 1 = the right edge

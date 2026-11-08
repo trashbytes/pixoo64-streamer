@@ -103,7 +103,7 @@ function normalize(settings) {
     jsRuntime: settings.jsRuntime === null ? '' : (settings.jsRuntime ?? 'node'),
     mode: settings.mode === 'fit' ? 'fit' : 'square',
     scaler: SCALERS.has(settings.scaler) ? settings.scaler : 'area',
-    sharpen: Math.min(1, Math.max(0, number(settings.sharpen, 0.3))),
+    sharpen: Math.min(1, Math.max(0, number(settings.sharpen, 0.5))),
     focusX: clamp01(settings.focusX ?? 0.5),
     contrast: number(settings.contrast, 1),
     saturation: number(settings.saturation, 1),
