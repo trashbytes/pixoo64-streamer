@@ -28,6 +28,14 @@ export default definePage(import.meta.url, {
 });
 `;
 
+const PLAIN_PAGE = `
+import { definePage } from '#pages/page-kit.js';
+
+export default definePage(import.meta.url, {
+  render() {},
+});
+`;
+
 const FRONT_PAGE = `
 import { definePage } from '#pages/page-kit.js';
 import { drawBox } from '#core/canvas.js';
@@ -46,6 +54,7 @@ function writePages() {
   for (const [name, source, config] of [
     ['bg', BACKDROP_PAGE, 'order: 0\nframerate: 5\nbackground: true\nbackdrop: true\n'],
     ['front', FRONT_PAGE, 'order: 1\nframerate: 5\nbackground: true\n'],
+    ['plain', PLAIN_PAGE, 'order: 2\nframerate: 5\nbackground: false\n'],
   ]) {
     const pageDir = path.join(dir, name);
     fs.mkdirSync(pageDir, { recursive: true });
@@ -96,6 +105,56 @@ test('a backdrop page is drawn under the page on screen', async (t) => {
   const frame = (await framePromise).data;
   assert.deepEqual(pixel(frame, 2, 2), [0, 255, 0, 255], 'front page corner');
   assert.deepEqual(pixel(frame, 32, 32), [255, 0, 0, 255], 'backdrop pixel');
+});
+
+// The panel has no status line: a global action must confirm itself, or the
+// long press looks like nothing happened.
+test('a backdrop change draws a confirmation over the current page', async (t) => {
+  const pagesDir = writePages();
+
+  const app = await bootApp({
+    homeassistant: false,
+    pagesDir,
+    // "plain" paints nothing, so any lit pixel comes from the confirmation.
+    beforeStart: async (handle) => {
+      handle.state.db.data.page = 2;
+    },
+  });
+  t.after(async () => {
+    await app.stop();
+    fs.rmSync(pagesDir, { recursive: true, force: true });
+  });
+
+  const bus = app.app.display.streamBus;
+  const blank = await waitForFrame(bus);
+  assert.equal(
+    [...blank.data].every((value) => value === 0),
+    true,
+    'the plain page must not paint anything',
+  );
+
+  const lit = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      bus.off('display', onFrame);
+      reject(new Error('no confirmation frame within 5s'));
+    }, 5000);
+    function onFrame(frame) {
+      if ([...frame.data].every((value) => value === 0)) return;
+      clearTimeout(timer);
+      bus.off('display', onFrame);
+      resolve(frame);
+    }
+    bus.on('display', onFrame);
+  });
+
+  await fetch(`http://127.0.0.1:${app.port}/api/action`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'backdrop' }),
+  });
+
+  const notice = await lit;
+  assert.equal(notice.data.length, 64 * 64 * 4);
 });
 
 test('the backdrop action selects the active page and clears it again', async (t) => {

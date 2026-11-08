@@ -4,7 +4,13 @@
 
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { context, resolution, clear, drawAsset } from '#core/canvas.js';
+import {
+  context,
+  resolution,
+  clear,
+  drawAsset,
+  renderText,
+} from '#core/canvas.js';
 import { createState } from '#core/state.js';
 import { createBackgroundRegistry } from '#core/background.js';
 import { pager, advancePage } from '#core/pager.js';
@@ -20,6 +26,8 @@ import { createServer } from './server/index.js';
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const defaultPagesDir = path.join(rootDir, 'pages');
 const DEFAULT_GIF_DURATION = 60 * 1000;
+// How long the backdrop confirmation stays on the panel after a long press.
+const BACKDROP_NOTICE_MS = 2500;
 
 // `options.pagesDir` exists so a test can supply a synthetic pages directory.
 export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
@@ -92,6 +100,9 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
 
   let frame = 0;
   let timer = null;
+  // { text, color, at } of the last backdrop change. The panel has no other
+  // feedback for a global action, so the confirmation is drawn over the frame.
+  let backdropNotice = null;
   let stopped = false;
 
   function currentIndex() {
@@ -197,17 +208,40 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
     if (!page) return;
     if (state.db.data.backdrop === page.name) {
       state.db.data.backdrop = null;
+      backdropNotice = { text: 'BG off', color: '#ffffff', at: Date.now() };
       log.info('backdrop cleared, the gif registry is used again');
     } else if (page.definition.backdrop) {
       state.db.data.backdrop = page.name;
+      backdropNotice = { text: 'BG on', color: '#00ff00', at: Date.now() };
       log.info(`page "${page.name}" is drawn as the backdrop`);
     } else {
+      backdropNotice = { text: 'no BG', color: '#ffaa00', at: Date.now() };
       log.warn(
         `page "${page.name}" cannot be a backdrop (no backdrop() implementation)`,
       );
       return;
     }
     await state.db.write();
+  }
+
+  // Drawn after the page so it cannot be painted over: the only confirmation a
+  // panel without a status line can give for a global action.
+  function drawBackdropNotice() {
+    if (!backdropNotice) return;
+    if (Date.now() - backdropNotice.at > BACKDROP_NOTICE_MS) {
+      backdropNotice = null;
+      return;
+    }
+    renderText({
+      text: backdropNotice.text,
+      size: 8,
+      x: 2,
+      y: 24,
+      align: 'left',
+      color: backdropNotice.color,
+      background: '#000',
+      linebreak: 60,
+    });
   }
 
   async function runFrame() {
@@ -248,6 +282,8 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
         );
       }
     }
+
+    drawBackdropNotice();
 
     // stop() may run while a render is in flight: nothing may be pushed or
     // scheduled afterwards.
