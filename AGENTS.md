@@ -325,6 +325,14 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   the end of `render()`. `steppable` (VIEWS.length > 1) turns the strip's step and
   rotation off by itself, so a single view never rewrites the state file every
   interval. To bring the charts back, undo those four things — nothing else changed.
+- **The big weather icon follows the sun, not the condition's phase.** The weather entity
+  reports hourly, so at dusk "sunny" is still current and at dawn "clear-night" still says
+  night. `isNight()` reads `sun.sun` (`below_horizon`/`above_horizon`, setting `sun_entity`)
+  and `conditionAsset()` swaps the icon: `sunny` → `clear-night.png` at night,
+  `clear-night` → `sunny.png` by day, `partlycloudy` → the night variant
+  `assets/partlycloudy-night.png` (cloud with a moon instead of the sun). Conditions without
+  a sun (cloud, rain, snow, fog) have no night variant. The forecast strip below keeps the
+  integration's day conditions — those are whole days, not a moment.
 - **GIF frames are deltas, not pictures.** `loadGifFrames()` decodes into one persistent
   buffer and applies the previous frame's disposal (2 clears that frame's rectangle, 3
   restores the snapshot taken before it); an encoder that stores only changed rectangles

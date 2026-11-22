@@ -13,6 +13,33 @@ const DISPLAY_SWAP_MS = 10 * 1000;
 // Number of forecast days shown along the bottom.
 const FORECAST_COUNT = 4;
 
+// The condition arrives from the integration's hourly report, so its day/night
+// phase lags the real sun: at dusk "sunny" is still current and at dawn
+// "clear-night" still says night. The big icon therefore follows the sun's
+// position instead — a sun at night becomes the moon and a night icon in
+// daylight becomes the sun. Conditions without a sun (cloud, rain, snow, fog)
+// are drawn as they arrive; "partlycloudy" is the only one with a night variant.
+const NIGHT_ICON = { sunny: 'clear-night', partlycloudy: 'partlycloudy-night' };
+const DAY_ICON = { 'clear-night': 'sunny' };
+
+// `sun.sun` is subscribed like every other entity; the setting only names it.
+// Without that entity the condition's own phase is the fallback.
+function isNight({ entities, settings }) {
+  const sun = entities[settings.sun_entity]?.state;
+  if (sun === 'below_horizon') return true;
+  if (sun === 'above_horizon') return false;
+  return entities[settings.weather_entity]?.state === 'clear-night';
+}
+
+// Falls back to the unmapped condition when the night variant is missing, so a
+// stale asset set never leaves the icon slot empty.
+function conditionAsset({ assets, condition, night }) {
+  const state = typeof condition === 'string' ? condition : '';
+  const mapped = night ? NIGHT_ICON[state] : DAY_ICON[state];
+  const name = mapped && assets[mapped + '.png'] ? mapped : state;
+  return assets[name + '.png'];
+}
+
 // The views of the bottom strip. Only the forecast for the next days is live:
 // the two charts are switched off (see the block further down), so stepping the
 // strip has nothing to step to. The full list is kept for the comeback.
@@ -259,6 +286,7 @@ export default definePage(import.meta.url, {
     humidity_outside_entity: 'sensor.outside_humidity',
     temp_inside_entity: 'sensor.durchschnittstemperatur_eg',
     window_entity: 'binary_sensor.fenster_oder_tur_offen',
+    sun_entity: 'sun.sun',
     radar_entity: 'sensor.home_radar_precipitation_now',
     temp_forecast_entity: 'sensor.home_temperature',
     timezone: 'Europe/Berlin',
@@ -411,7 +439,15 @@ export default definePage(import.meta.url, {
       fillStyle: '#444',
     });
 
-    drawAsset(assets[entities[settings.weather_entity]?.state + '.png'], 1, 8);
+    drawAsset(
+      conditionAsset({
+        assets,
+        condition: entities[settings.weather_entity]?.state,
+        night: isNight({ entities, settings }),
+      }),
+      1,
+      8,
+    );
 
     renderText({
       text: tempOutside + '°',
