@@ -25,38 +25,12 @@ export function createPixooDriver(pixooConfig, resolution, { log } = {}) {
     if (reconnectTimer.unref) reconnectTimer.unref();
   }
 
-  // The panel keeps whatever channel it was last on, and after a power cycle that
-  // is Divoom's cloud channel, where the official app's own GIFs play while our
-  // pushes go into the custom channel unseen. Selecting it on connect — and again
-  // every few minutes, because a device reboot does not fail a push — keeps the
-  // panel on the stream this service draws.
-  const CHANNEL_CUSTOM = 3;
-  const CHANNEL_REFRESH_MS = 5 * 60 * 1000;
-  let lastChannelSelect = 0;
-
-  async function selectCustomChannel(force = false) {
-    if (!force && Date.now() - lastChannelSelect < CHANNEL_REFRESH_MS) return;
-    lastChannelSelect = Date.now();
-    try {
-      const res = await fetch(`http://${pixooConfig.host}/post`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ Command: 'Channel/SetIndex', SelectIndex: CHANNEL_CUSTOM }),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    } catch (error) {
-      logger.warn(`could not select the custom channel (${error?.message ?? error})`);
-    }
-  }
-
   async function connect() {
     if (stopped || !enabled) return;
     try {
       await pixoo.initialize();
       online = true;
       logger.info(`connected to Pixoo at ${pixooConfig.host}`);
-      await selectCustomChannel(true);
     } catch (error) {
       online = false;
       logger.warn(`Pixoo unavailable (${error?.message ?? error}), retrying`);
@@ -90,7 +64,6 @@ export function createPixooDriver(pixooConfig, resolution, { log } = {}) {
       }
     }
     await refreshWhiteBalance();
-    await selectCustomChannel();
     try {
       await Promise.race([
         pixoo.push(),
