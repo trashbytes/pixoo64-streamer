@@ -24,7 +24,7 @@
     "@fastify/websocket": "^11.3.1",
     "canvas": "^3.2.3",
     "fastify": "^5.12.5",
-    "glob": "^13.0.6",
+    "glob": "^14.0.6",
     "home-assistant-js-websocket": "^9.7.0",
     "lowdb": "^7.0.1",
     "omggif": "^1.0.10",
