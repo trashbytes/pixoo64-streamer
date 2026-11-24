@@ -17,9 +17,14 @@ PORT=5000
 
 cd "$DIR"
 
-if [ -n "$(git status --porcelain)" ]; then
+# pages/gifs/assets/backgrounds is where the app installs and removes
+# backgrounds, so it is never clean while the panel is in use; *.bak-* files are
+# leftovers of a dependency change. Neither is code, and neither can be lost by a
+# pull, so they do not block a deploy.
+DIRTY=$(git status --porcelain -- . ':!pages/gifs/assets/backgrounds' ':!*\.bak-*')
+if [ -n "$DIRTY" ]; then
   echo "[deploy] WARNING: working directory is not clean:"
-  git status --short
+  echo "$DIRTY"
   echo "[deploy] Aborting - resolve this first, otherwise the state will be lost."
   exit 2
 fi
