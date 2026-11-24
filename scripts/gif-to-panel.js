@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// Turn a GIF into a panel background: 64x64, one frame per rendered panel frame
-// (5 fps), a single exact palette and the pixel-exact downscale.
+// Turn a GIF into a panel background: 64x64, every source frame kept and shown
+// one per rendered panel frame (5 fps, so a 12 fps source plays 2.4x slower
+// rather than losing frames), a single exact palette and the pixel-exact
+// downscale.
 //
 //   node scripts/gif-to-panel.js in.gif [name] [options]
 //
@@ -10,8 +12,8 @@
 //
 // Options:
 //   --out <dir>    target directory (default pages/gifs/assets/backgrounds)
-//   --fps <n>      frame rate of the result (default 5, the panel's rate)
-//   --frames <n>   keep at most n frames (the loop gets shorter, not slower)
+//   --fps <n>      frames shown per second (default 5, the panel's rate)
+//   --frames <n>   keep at most n frames (the loop gets shorter)
 //   --force        overwrite an existing file
 //   --dry-run      print the plan and the ffmpeg call, write nothing
 //
@@ -32,7 +34,9 @@ const DEFAULT_DIR = 'pages/gifs/assets/backgrounds';
 // What the existing backgrounds look like: a 6-16 s loop, comfortably under a
 // couple of hundred kilobytes. Both are budget limits (memory, load time), not
 // hard rules, so the script only warns.
-const LONG_LOOP_S = 16;
+// The gifs page holds one background for 60 s, so a loop longer than that gets
+// cut mid-way; beyond it, `--frames` is the answer.
+const LONG_LOOP_S = 60;
 const BIG_FILE_KB = 250;
 
 function fail(message) {
@@ -114,8 +118,12 @@ const limit = maxFrames > 0 ? `trim=end_frame=${maxFrames},` : '';
 // shifts colour between frames, no dithering because dither noise is exactly
 // what a 64 px LED panel shows as crawling dots, and a reserved transparency
 // slot so a source with alpha stays transparent.
+// Every source frame is kept and renumbered onto the panel's timeline: frame N
+// is shown at N/fps seconds. A time-based `fps=5` would instead drop frames from
+// a faster source, which is exactly the loss this avoids — the loop grows
+// longer, never choppier.
 const chain = [
-  `${limit}fps=${fps}`,
+  `${limit}setpts=N/(${fps}*TB)`,
   square + `scale=${PANEL}:${PANEL}:flags=${kernel}`,
   'split[a][b];[a]palettegen=stats_mode=full:max_colors=256:reserve_transparent=1[p];'
     + '[b][p]paletteuse=dither=none:alpha_threshold=128',
@@ -133,11 +141,15 @@ fs.mkdirSync(out, { recursive: true });
 // frame by frame (the panel does).
 const args = [
   '-y', '-i', input, '-vf', chain, '-an',
+  // No frame duplication or dropping on the way out: what setpts laid down is
+  // what the file contains.
+  '-fps_mode', 'passthrough',
   '-gifflags', '-offsetting-transdiff',
   '-loop', '0', target,
 ];
 
-const plannedFrames = Math.max(1, Math.round(source.duration * fps));
+// Every source frame survives, so the count is the source's own.
+const plannedFrames = Math.max(1, source.frames || Math.round(source.duration * source.fps) || 1);
 
 console.log(`source  ${source.width}x${source.height}, ${source.fps.toFixed(2)} fps, `
   + `${source.frames ?? '?'} frames, ${source.duration.toFixed(2)} s, ${(source.bytes / 1024).toFixed(0)} KB`);
