@@ -170,3 +170,62 @@ test('an inactive display does not hand over an animation', async () => {
   assert.equal(result.reason, 'inactive');
   assert.equal(urls.length, 0, 'a gated display must not publish');
 });
+
+test('a failed handover leaves the display in frames mode', async () => {
+  const warnings = [];
+  const state = { entities: {}, action: '' };
+  const d = createDisplay({
+    pixooConfig: {
+      host: '127.0.0.1:1',      // nothing listens: the device call fails
+      mode: 'gif',
+      timeout: 100,
+      reconnectDelay: 60000,
+      whiteBalance: { rgb: [100, 100, 40], interval: 0 },
+    },
+    resolution,
+    active: [],
+    state,
+    homeassistantConfigured: true,
+    publishGif: async () => 'http://127.0.0.1:1/panel/x.gif',
+    log: quietLog(warnings),
+  });
+
+  const result = await d.showGif({ name: 'x.gif', file: '/tmp/x.gif', key: 'k' });
+  assert.equal(result.ok, false);
+  // Suppressing pushes after a failed handover would freeze the panel on a stale
+  // picture, so the mode must not flip.
+  assert.equal(d.mode(), 'frames', 'a failed handover must keep frame pushes alive');
+});
+
+test('a failed handover is not retried on every frame', async () => {
+  const state = { entities: {}, action: '' };
+  let attempts = 0;
+  const d = createDisplay({
+    pixooConfig: {
+      host: '127.0.0.1:1',
+      mode: 'gif',
+      timeout: 100,
+      reconnectDelay: 60000,
+      whiteBalance: { rgb: [100, 100, 40], interval: 0 },
+    },
+    resolution,
+    active: [],
+    state,
+    homeassistantConfigured: true,
+    publishGif: async () => {
+      attempts++;
+      return 'http://127.0.0.1:1/panel/x.gif';
+    },
+    log: quietLog([]),
+  });
+
+  await d.showGif({ name: 'x.gif', file: '/tmp/x.gif', key: 'k' });
+  const after = attempts;
+  // A page calls this from render(); an unreachable device would otherwise be hit
+  // once per frame.
+  for (let i = 0; i < 5; i++) {
+    const r = await d.showGif({ name: 'x.gif', file: '/tmp/x.gif', key: `k${i}` });
+    assert.equal(r.reason, 'retry-wait');
+  }
+  assert.equal(attempts, after, 'the retry window must suppress further attempts');
+});

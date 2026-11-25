@@ -119,14 +119,26 @@ export function createDisplay({
   // Hand a finished animation to the panel and stop pushing frames. The panel keeps
   // playing it until the next one arrives, which is what removes the per-frame
   // latency ceiling entirely.
+  //
+  // Mode only flips on success: a failed handover must not leave the display
+  // suppressing pushes, or the panel would freeze on a stale animation while nothing
+  // new is sent. A failure is also throttled, because pages call this from `render`
+  // and an unreachable device would otherwise be retried on every frame.
+  let gifRetryAt = 0;
   async function showGif({ name, file, key }) {
     if (!gifDriver) return { ok: false, reason: 'gif-mode-disabled' };
     activeState = isActive(state.entities);
     if (!activeState || !withinSchedule()) return { ok: false, reason: 'inactive' };
-    mode = 'gif';
-    // The frame driver is left alone: a page that goes back to rendering frames
-    // calls `frames()` below and the next push reaches the panel again.
-    return gifDriver.show({ name, file, key });
+    if (Date.now() < gifRetryAt) return { ok: false, reason: 'retry-wait' };
+
+    const result = await gifDriver.show({ name, file, key });
+    if (result.ok || result.reason === 'unchanged') {
+      mode = 'gif';
+      gifRetryAt = 0;
+    } else if (result.reason !== 'busy') {
+      gifRetryAt = Date.now() + 5000;
+    }
+    return result;
   }
 
   // Return to per-frame pushes (the page is no longer showing a whole animation).

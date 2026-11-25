@@ -185,6 +185,9 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
       // The panel's current playback mode, so a page can tell whether it still has
       // to hand over its animation (it does after a restart or a frame-mode page).
       panelMode: () => display.mode(),
+      // Whether the driver can do native gif playback at all. Without this a page
+      // would try to publish on every frame while the driver is pushing frames.
+      panelCapable: () => display.gifCapable,
       log: createLogger(`page:${page.name}`),
     };
   }

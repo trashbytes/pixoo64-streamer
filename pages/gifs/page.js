@@ -46,14 +46,21 @@ export default definePage(import.meta.url, {
     //
     // The canvas is still painted: it feeds the browser preview and the toasts, and
     // the display driver suppresses only the hardware push in this mode.
-    if (settings.panel === 'gif' && context.panelGif) {
+    //
+    // Both guards matter: `panelCapable()` keeps this a no-op when the driver is in
+    // frames mode (otherwise the store would be rewritten every frame, which is a
+    // whole-file write), and the store is only updated after a successful handover so
+    // a failed publish is retried instead of being remembered as done.
+    if (settings.panel === 'gif' && context.panelGif && context.panelCapable()) {
       const name = background.name();
       // Re-publish on a change, and whenever the panel is not already in gif mode:
       // the stored name survives a restart, but the device does not — it must be
       // handed the animation again after every boot and every frame-mode page.
       if (name && (store.get('panelGif') !== name || context.panelMode() !== 'gif')) {
-        await context.panelGif(`backgrounds/${name}`);
-        store.set('panelGif', name);
+        const result = await context.panelGif(`backgrounds/${name}`);
+        if (result?.ok || result?.reason === 'unchanged') {
+          store.set('panelGif', name);
+        }
       }
     }
 
