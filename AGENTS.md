@@ -15,7 +15,9 @@ npm start                        # the app; server on http://0.0.0.0:5000/ by de
 npm test                         # node --test 'test/**/*.test.js'
 node scripts/capture.js --port 5010 --frames 5 --out tmp/frames   # PNG snapshots of the stream
 node scripts/gif-to-panel.js in.gif name --out pages/gifs/assets/backgrounds
-                                 # 64x64, 5 fps panel background from any GIF
+                                 # 64x64 background; keeps the source timing
+node scripts/fps-lab/make-ruler.mjs --fps 25 --out ruler.gif
+                                 # rate-measurement GIF (see docs/panel-framerate.md)
 cp config.example.yaml config.yaml
 cp .env.example .env
 cp -r pages/_template pages/my-page   # start a new page
@@ -34,7 +36,7 @@ No build step and no lint script. Runtime: Node ≥ 22.9, ES modules.
 - `src/homeassistant/` — HA connection, entity + event subscriptions.
 - `src/control/` — the trigger→action rule engine.
 - `src/pages/` — page loader and `page-kit.js` (`definePage`, no-data guard).
-- `src/server/` — Fastify instance (preview, `/stream`, JSON API) + `public/index.html`.
+- `src/server/` — Fastify instance (preview, `/stream`, `/panel/:name`, JSON API) + `public/index.html`.
 - `pages/` — one directory per page (`_template/` is the starting point; `_`-prefixed dirs
   are ignored by the loader).
 - `assets/fonts/` — TTF fonts registered globally.
@@ -234,22 +236,17 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
 - **`maze` runs at 5 fps and that is its maximum** — a faster page only competes with the
   panel's own frame budget; do not raise it. Keep the walking speed under ~1 cell/s for the same
   reason: at 5 fps every extra cell per second is a visible jump.
-- **The panel's real fps ceiling is not 5, but per-frame pushes are capped at ~7.** Measured on
-  the device (RTSP recording of a bar-sweep ruler, change-counted): one `Draw/SendHttpGif` POST
-  costs ~40 ms of round trip plus ~120 ms for the 12 KB payload, and the device serialises
-  requests — concurrency 2/4 is no faster, 8 is slower. That is the ~7 fps wall every
-  "stream frames faster" idea runs into. The panel itself renders up to **~29 distinct frames
-  per second** (a 25 fps animation plays at 1.00x with every frame shown; at 40 fps it still
-  plays at the right speed but only 73 % of frames appear).
-- **`display.pixoo.mode: gif` is the way past the wall, and it works by not pushing frames at
+- **The panel's real fps ceiling is not 5, but per-frame pushes are capped at ~7.** Full
+  measurements, method and pitfalls: `docs/panel-framerate.md`. The short of it: one
+  `Draw/SendHttpGif` POST costs ~40 ms of round trip plus ~120 ms for the 12 KB payload, and the
+  device serialises requests (concurrency 2/4 is no faster, 8 is slower). The panel itself renders
+  up to **~29 distinct frames per second**, cleanly up to 25–28.
+- **`display.pixoo.mode: gif` is the way past that wall, and it works by not pushing frames at
   all.** The app publishes a GIF over its own `/panel/:name` route and the device fetches it
-  (`ESP32 HTTP Client`), decodes it and plays it on its own clock: measured 20/25/28 fps run at
-  1.00x nominal, sustained over 120 s (105 loops, intervals 0.97–1.07 s), the loop seam is clean
-  (no extra frame, no stall) and a switch is acknowledged in ~50 ms with no black frame between
-  animations. **Per-frame GIF delays are honoured** — a ruler with alternating 40/200 ms delays
-  shows alternating 17/183 ms holds — so existing art plays at its authored rate instead of being
-  re-timed. The cost: the device draws the frames, so **no overlay is possible** on that page,
-  and the app must not push frames while an animation plays (it would fight it).
+  (`ESP32 HTTP Client`), decodes it and plays it on its own clock. Per-frame GIF delays are
+  honoured, so existing art plays at its authored rate. The cost: the device draws the frames, so
+  **no overlay is possible** on that page, and the app must not push frames while an animation
+  plays (it would fight it). Measurements and method: `docs/panel-framerate.md`.
 - **GIF mode is per page, never global.** A page opts in with `settings.panel: gif`; every other
   page keeps per-frame pushes. The render loop switches the display back to `frames` on any page
   without that setting, otherwise the panel would keep playing the last animation underneath a

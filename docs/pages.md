@@ -245,6 +245,26 @@ settings:          # free-form; merged over the page's `defaults`
   `config.yaml` win; the rest fall back to `defaults`. Both are plain objects,
   so the merge is shallow.
 
+### `settings.panel: gif` — let the device play the animation
+
+By default the app pushes one frame per render tick, which the device caps at ~7 fps.
+A page that shows a **finished animation** can instead hand the file over and let the
+panel decode and play it: set `settings.panel: gif` and call `panelGif(key)` from
+`render` (see `pages/gifs/page.js`). The panel then plays at its authored frame rate,
+measured 25–28 fps (details and method in `docs/panel-framerate.md`).
+
+- The animation must be an asset of that page; `panelGif('backgrounds/x.gif')` names
+  it relative to the page's `assets/` directory.
+- **Nothing can be drawn on top.** The device owns the picture, so a page in this mode
+  cannot overlay text or a toast onto the panel. Draw into the canvas anyway — it
+  feeds the browser preview — but expect only one of them on the hardware.
+- The mode is per page: the render loop returns the display to frame pushes on any
+  page without `settings.panel`. A page in gif mode still runs its `render` and its
+  timers; it just does not need to paint the animation.
+- The route the device fetches from is unauthenticated and must be LAN-reachable
+  (`server.publicHost`), because the panel cannot send credentials or resolve
+  `localhost`.
+
 A page with no `config.yaml` uses empty settings merged over its `defaults`.
 
 ## Backdrop providers
