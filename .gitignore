@@ -10,6 +10,9 @@ db.json
 tmp/
 *.log
 
+# Encoded panel animations (gif mode); regenerated as needed
+.panel-cache/
+
 # Dependencies
 node_modules/
 
