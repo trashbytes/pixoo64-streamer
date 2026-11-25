@@ -6,6 +6,7 @@ import Fastify from 'fastify';
 import fastifyWebsocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import { streamBus } from '#display/preview.js';
+import { registerPanelGifRoutes } from './panel-gifs.js';
 
 const publicDir = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -35,6 +36,13 @@ export async function createServer({ config, app, log }) {
     root: publicDir,
     prefix: '/',
     index: ['index.html'],
+  });
+
+  // The panel fetches its animations from this route, so it has to exist before
+  // the app hands out any URL.
+  const panelGifs = registerPanelGifRoutes(fastify, {
+    cacheDir: path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.panel-cache'),
+    log,
   });
 
   fastify.get('/config.js', (request, reply) => {
@@ -69,6 +77,7 @@ export async function createServer({ config, app, log }) {
 
   return {
     fastify,
+    panelGifs,
     async listen() {
       await fastify.listen({ port: config.server.port, host: config.server.host });
       log.info(`server listening on http://${config.server.host}:${config.server.port}/`);

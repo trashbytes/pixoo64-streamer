@@ -220,6 +220,7 @@ The complete authoring guide — the `definePage` contract, the render context,
 | `WS /stream` | Raw RGBA frames, 64*64*4 bytes, unchanged protocol. |
 | `GET /config.js` | Preview tuning (`window.PIXOO_PREVIEW_DELAY`). |
 | `GET /api/status` | Pages, active page, HA/Pixoo/display status. |
+| `GET /panel/:name` | A page's GIF, fetched by the panel in `gif` mode (LAN, no auth). |
 | `GET /api/pages` | Page list with name, order, framerate, enabled. |
 | `POST /api/action` | `{ "action": "next_page" }` — inject a control action. |
 | `GET /health` | `200 { "status": "ok" }`. |

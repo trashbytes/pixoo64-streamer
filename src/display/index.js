@@ -2,9 +2,22 @@
 // published on the preview bus; the Pixoo is driven only when the device is
 // online, every display.active condition matches the current entities and the
 // optional display.schedule window contains the current time.
+//
+// Two hardware modes:
+//   frames - one HTTP POST per frame. Allows overlays, but is capped at ~7 fps by
+//            the device's per-request cost (measured: ~150 ms for a 12 KB frame,
+//            and the device serialises requests, so concurrency does not help).
+//   gif    - a whole animation is published as a URL and the panel decodes it
+//            itself (measured 25-28 fps sustained). Overlays are impossible: the
+//            panel draws the frames, not us.
+//
+// In gif mode the render loop still runs and feeds the browser preview, but the
+// panel is not pushed per frame — it is handed an animation and told when the next
+// one is due, which is what makes playback seamless.
 
 import { streamBus } from './preview.js';
 import { createPixooDriver } from './pixoo.js';
+import { createNativeGifDriver } from './native-gif.js';
 import { createLogger } from '#core/log.js';
 import { isWithinWindow } from '#core/time.js';
 
@@ -29,9 +42,24 @@ export function createDisplay({
   log,
   homeassistantConfigured = false,
   now = () => Date.now(),
+  // Supplied by the server layer: encodes frames into a GIF the panel can fetch
+  // and returns its URL. Absent means gif mode cannot run, so frames mode is used.
+  publishGif = null,
 }) {
   const logger = log ?? createLogger('display');
   const driver = createPixooDriver(pixooConfig, resolution, { log: logger });
+  // Whether the panel is currently driven by whole-animation playback instead of
+  // per-frame pushes. This is per page, not global: only a page that can hand over
+  // a finished animation asks for it, and every other page keeps the frame path.
+  let mode = 'frames';
+  const gifCapable = pixooConfig.mode === 'gif' && Boolean(pixooConfig.host) && Boolean(publishGif);
+  const gifDriver = gifCapable
+    ? createNativeGifDriver({
+      host: pixooConfig.host,
+      log: createLogger('pixoo-gif'),
+      getUrl: publishGif,
+    })
+    : null;
   let activeState = false;
   let warnedNoHomeAssistant = false;
 
@@ -79,24 +107,51 @@ export function createDisplay({
   function push(imageData) {
     streamBus.emit('display', imageData);
     activeState = isActive(state.entities);
+    // In gif mode the panel owns its timing. A per-frame push would compete with
+    // the running animation — and it is the capped path.
+    if (mode === 'gif') return Promise.resolve();
     if (driver.status().online && activeState && withinSchedule()) {
       return driver.push(imageData);
     }
     return Promise.resolve();
   }
 
+  // Hand a finished animation to the panel and stop pushing frames. The panel keeps
+  // playing it until the next one arrives, which is what removes the per-frame
+  // latency ceiling entirely.
+  async function showGif({ name, file, key }) {
+    if (!gifDriver) return { ok: false, reason: 'gif-mode-disabled' };
+    activeState = isActive(state.entities);
+    if (!activeState || !withinSchedule()) return { ok: false, reason: 'inactive' };
+    mode = 'gif';
+    // The frame driver is left alone: a page that goes back to rendering frames
+    // calls `frames()` below and the next push reaches the panel again.
+    return gifDriver.show({ name, file, key });
+  }
+
+  // Return to per-frame pushes (the page is no longer showing a whole animation).
+  function frames() {
+    if (mode === 'gif') gifDriver?.forget();
+    mode = 'frames';
+  }
+
   function status() {
     activeState = isActive(state.entities);
-    const online = driver.status().online;
+    const driverStatus = mode === 'gif' ? gifDriver.status() : driver.status();
     const active = activeState && withinSchedule();
     let reason = reasonFor(activeState);
-    if (reason === 'ok' && !online) reason = 'no-pixoo';
-    return { pixoo: driver.status(), active, reason };
+    if (reason === 'ok' && !driverStatus.online) reason = 'no-pixoo';
+    return {
+      pixoo: { ...driverStatus, mode },
+      active,
+      reason,
+    };
   }
 
   function stop() {
     driver.stop();
+    gifDriver?.stop();
   }
 
-  return { push, status, stop, streamBus };
+  return { push, showGif, frames, status, stop, streamBus, gifCapable, mode: () => mode };
 }

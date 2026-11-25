@@ -126,7 +126,9 @@ A page is a directory under `pages/` (`page.js` + `config.yaml` + optional `asse
 - Everything a page needs lives in its own directory — page assets must **not** go into the
   shared `assets/` (which holds only the global fonts).
 - Page-persistent values go through `store`, never `db.data` directly.
-- `config.yaml` keys: `enabled`, `order`, `framerate`, `background`, `settings{}`.
+- `config.yaml` keys: `enabled`, `order`, `framerate`, `background`, `settings{}`. A page that
+  sets `settings.panel: gif` hands its animation to the device instead of pushing frames (see
+  the gotchas); everything else keeps per-frame pushes.
 - Use the `#core/*`, `#pages/*`, `#config` subpath imports, never `../../src/...`.
 - A page that needs HA declares `requires: 'homeassistant'` (the loader then skips it when no
   host is configured); a page that can work without HA must still handle the no-data states
@@ -232,6 +234,35 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
 - **`maze` runs at 5 fps and that is its maximum** — a faster page only competes with the
   panel's own frame budget; do not raise it. Keep the walking speed under ~1 cell/s for the same
   reason: at 5 fps every extra cell per second is a visible jump.
+- **The panel's real fps ceiling is not 5, but per-frame pushes are capped at ~7.** Measured on
+  the device (RTSP recording of a bar-sweep ruler, change-counted): one `Draw/SendHttpGif` POST
+  costs ~40 ms of round trip plus ~120 ms for the 12 KB payload, and the device serialises
+  requests — concurrency 2/4 is no faster, 8 is slower. That is the ~7 fps wall every
+  "stream frames faster" idea runs into. The panel itself renders up to **~29 distinct frames
+  per second** (a 25 fps animation plays at 1.00x with every frame shown; at 40 fps it still
+  plays at the right speed but only 73 % of frames appear).
+- **`display.pixoo.mode: gif` is the way past the wall, and it works by not pushing frames at
+  all.** The app publishes a GIF over its own `/panel/:name` route and the device fetches it
+  (`ESP32 HTTP Client`), decodes it and plays it on its own clock: measured 20/25/28 fps run at
+  1.00x nominal, sustained over 120 s (105 loops, intervals 0.97–1.07 s), the loop seam is clean
+  (no extra frame, no stall) and a switch is acknowledged in ~50 ms with no black frame between
+  animations. **Per-frame GIF delays are honoured** — a ruler with alternating 40/200 ms delays
+  shows alternating 17/183 ms holds — so existing art plays at its authored rate instead of being
+  re-timed. The cost: the device draws the frames, so **no overlay is possible** on that page,
+  and the app must not push frames while an animation plays (it would fight it).
+- **GIF mode is per page, never global.** A page opts in with `settings.panel: gif`; every other
+  page keeps per-frame pushes. The render loop switches the display back to `frames` on any page
+  without that setting, otherwise the panel would keep playing the last animation underneath a
+  page that is drawing new frames. The page still paints its canvas in gif mode — that feeds the
+  browser preview and the toasts, and only the hardware push is suppressed.
+- **The panel asset route must be LAN-reachable and unauthenticated.** The device fetches over
+  plain HTTP and cannot send credentials, so the URL is built from `server.publicHost` or the
+  host's first non-internal IPv4 — never `127.0.0.1`. The route serves only files registered at
+  boot (page assets) or published by the encoder, keyed by a flattened name (a page-relative key
+  like `backgrounds/x.gif` becomes `backgrounds-x.gif`), so a crafted name cannot escape.
+- **`gif-to-panel.js` keeps the source timing by default (`--fps 0`).** Re-timing to the render
+  loop's 5 fps was right when frames were pushed; with native playback it would just slow the art
+  down. It clamps to 28 fps, because above that the device drops frames anyway.
 - **The maze biomes are zones, not one per maze.** `assignZones()` in `themes.js` splits the grid
   into 2-3 contiguous biomes by corridor distance, and the renderer resolves the biome per cell (so
   a corridor can lead from a crypt into a crystal cavern). There are four biomes on purpose: more

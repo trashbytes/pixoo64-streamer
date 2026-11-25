@@ -29,13 +29,32 @@ export default definePage(import.meta.url, {
     }
   },
 
-  async render({ action, frame, background }) {
+  async render(context) {
+    const { action, frame, background, store, settings } = context;
+
     if (action === 'left') {
       await background.select(-1);
     } else if (action === 'right') {
       await background.select(1);
     } else if (action === 'select') {
       await background.toggleAutoplay();
+    }
+
+    // `panel: gif` hands the selected file to the device instead of pushing frames.
+    // The panel then decodes the GIF itself, which is the only way to get more than
+    // ~7 fps out of it — and it plays the art at its authored frame rate.
+    //
+    // The canvas is still painted: it feeds the browser preview and the toasts, and
+    // the display driver suppresses only the hardware push in this mode.
+    if (settings.panel === 'gif' && context.panelGif) {
+      const name = background.name();
+      // Re-publish on a change, and whenever the panel is not already in gif mode:
+      // the stored name survives a restart, but the device does not — it must be
+      // handed the animation again after every boot and every frame-mode page.
+      if (name && (store.get('panelGif') !== name || context.panelMode() !== 'gif')) {
+        await context.panelGif(`backgrounds/${name}`);
+        store.set('panelGif', name);
+      }
     }
 
     // The active page never receives its own backdrop(), so the page paints the

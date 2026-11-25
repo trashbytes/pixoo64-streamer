@@ -6,3 +6,6 @@ background: true
 backdrop: true
 settings:
   gifDuration: 60000
+  # Hand the GIF file to the panel instead of pushing frames: the device decodes
+  # it itself and plays it at its authored frame rate (measured 25-28 fps).
+  panel: gif

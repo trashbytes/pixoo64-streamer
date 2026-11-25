@@ -32,6 +32,10 @@ const DEFAULTS = {
       host: '',
       timeout: 5000,
       reconnectDelay: 5000,
+      // 'frames' pushes one frame per POST (~7 fps ceiling, measured). 'gif'
+      // hands the panel a whole animation to decode itself (measured 25-28 fps,
+      // playing existing art at its authored rate), but cannot draw overlays.
+      mode: 'frames',
       whiteBalance: {
         rgb: [100, 100, 40],
         interval: 6 * 60 * 60 * 1000,
@@ -41,6 +45,9 @@ const DEFAULTS = {
   server: {
     host: '0.0.0.0',
     port: 5000,
+    // Address the panel uses to fetch animations. Empty means "the host's first
+    // non-internal IPv4", which is what a LAN device should reach.
+    publicHost: '',
     previewDelay: 180,
   },
   control: {

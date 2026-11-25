@@ -3,6 +3,7 @@
 // tears everything down so tests can boot and stop the app repeatedly.
 
 import * as path from 'path';
+import * as os from 'os';
 import { fileURLToPath } from 'url';
 import { context, resolution, clear } from '#core/canvas.js';
 import { drawToast, toast } from '#core/toast.js';
@@ -22,6 +23,22 @@ const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const defaultPagesDir = path.join(rootDir, 'pages');
 const DEFAULT_GIF_DURATION = 60 * 1000;
 
+// The panel fetches its animations over plain HTTP and cannot resolve 'localhost',
+// so a URL handed to it must carry an address that is routable on the LAN. An
+// explicit server.publicHost wins; otherwise the first non-internal IPv4 address is
+// used, which is the host's real LAN address on this setup.
+function lanHost(configured, fallbackHost) {
+  if (configured) return configured;
+  const interfaces = os.networkInterfaces();
+  for (const addresses of Object.values(interfaces)) {
+    for (const address of addresses ?? []) {
+      if (address.family === 'IPv4' && !address.internal) return address.address;
+    }
+  }
+  if (fallbackHost && fallbackHost !== '0.0.0.0') return fallbackHost;
+  return '127.0.0.1';
+}
+
 // `options.pagesDir` exists so a test can supply a synthetic pages directory.
 export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
   const log = createLogger();
@@ -33,6 +50,10 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
   });
   const homeassistantConfigured = Boolean(config.homeassistant.host);
 
+  // Filled in once the server exists (see registerPanelUrl). The driver only calls
+  // this when it is actually publishing, which is always after startup.
+  let publishGifImpl = null;
+
   const display = createDisplay({
     pixooConfig: config.display.pixoo,
     resolution,
@@ -41,6 +62,12 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
     state,
     log: createLogger('display'),
     homeassistantConfigured,
+    // A stable function, not a captured value: it is called per publication and the
+    // server registers its implementation later in startup.
+    publishGif: (input) => {
+      if (!publishGifImpl) throw new Error('panel gif route not ready');
+      return publishGifImpl(input);
+    },
   });
 
   // Assigned after the pages are loaded; the callbacks below only run later.
@@ -148,6 +175,16 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
         configured: homeassistantConfigured,
         connected: homeassistant.status().connected,
       },
+      // Hands a page's own GIF file to the panel so the device decodes it itself
+      // instead of receiving one frame per POST. Returns the URL it was given.
+      panelGif: async (key) => {
+        const file = page.gifs?.[key];
+        if (!file) throw new Error(`page "${page.name}" has no gif "${key}"`);
+        return display.showGif({ name: key, file, key: `${page.name}:${key}` });
+      },
+      // The panel's current playback mode, so a page can tell whether it still has
+      // to hand over its animation (it does after a restart or a frame-mode page).
+      panelMode: () => display.mode(),
       log: createLogger(`page:${page.name}`),
     };
   }
@@ -231,6 +268,14 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
     const action = state.action;
     state.action = '';
 
+    // A page that does not hand the device a whole animation must return it to
+    // per-frame pushes: otherwise the panel would keep playing the last GIF under
+    // a page that is drawing new frames. The check runs before rendering so the
+    // mode is already correct when this frame is pushed.
+    if (display.mode() === 'gif' && !page.settings?.panel) {
+      display.frames();
+    }
+
     clear();
     // The backdrop is part of the frame, so it settles before the page render
     // does: one push per frame, never a half-composited one.
@@ -302,6 +347,34 @@ export async function createApp(config, { pagesDir = defaultPagesDir } = {}) {
   };
 
   const server = await createServer({ config, app, log });
+
+  // The panel URL needs the server's real port, which only exists after listen().
+  // A page's own GIFs are handed over unchanged (the device honours per-frame
+  // delays), so they are registered once here; encoded animations are added by the
+  // publisher below.
+  const gifHost = lanHost(config.server.publicHost, config.server.host);
+  const gifPort = () => server.fastify.server.address()?.port ?? config.server.port;
+  // The request route takes a flat file name, so a page-relative key
+  // ("backgrounds/x.gif") is flattened once and used for both registration and URL.
+  const flattenName = (key) => String(key).replace(/[\\/]/g, '-');
+
+  function registerPageGifs() {
+    for (const page of pages) {
+      for (const [key, file] of Object.entries(page.gifs ?? {})) {
+        server.panelGifs.registerOriginal(flattenName(key), file);
+      }
+    }
+  }
+  registerPageGifs();
+
+  publishGifImpl = ({ name, file }) => {
+    // The original file is served as-is: re-encoding would re-time it, and the
+    // device already honours per-frame delays.
+    const flat = flattenName(name);
+    const registered = server.panelGifs.registerOriginal(flat, file);
+    if (!registered) return null;
+    return `http://${gifHost}:${gifPort()}/panel/${encodeURIComponent(flat)}`;
+  };
 
   return {
     ...app,

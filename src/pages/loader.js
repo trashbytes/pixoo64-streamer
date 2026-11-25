@@ -95,6 +95,20 @@ export async function loadPages(root, availability = {}) {
         definition,
         settings,
         assets,
+        // Absolute paths of the page's own GIF files. The native gif driver hands
+        // these to the panel unchanged: the device honours per-frame delays, so a
+        // GIF plays at its authored rate instead of being re-timed to the render
+        // loop's framerate.
+        gifs: fs.existsSync(path.join(dir, 'assets'))
+          ? Object.fromEntries(
+            Object.entries(assets)
+              .filter(([key]) => key.toLowerCase().endsWith('.gif'))
+              .map(([key]) => [
+                key,
+                path.join(dir, 'assets', ...key.split('/')),
+              ]),
+          )
+          : {},
         order: pageConfig.order ?? 0,
         framerate: pageConfig.framerate ?? 5,
         background: pageConfig.background ?? true,

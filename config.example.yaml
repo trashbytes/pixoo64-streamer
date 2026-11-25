@@ -81,6 +81,16 @@ display:
     # Host of the Divoom Pixoo64. Leave empty for preview-only mode (the normal
     # development mode; nothing is pushed to hardware). PIXOO_IP overrides it.
     host: ''
+    # How the panel is driven:
+    #   frames - one HTTP POST per frame. Allows overlays, but the device costs
+    #            ~150 ms per 12 KB frame and serialises requests, so ~7 fps is the
+    #            ceiling no matter how the app schedules them.
+    #   gif    - a whole animation is published as a URL and the device decodes it
+    #            itself (measured 25-28 fps, and existing art plays at its authored
+    #            rate). No overlays possible: the device draws the frames.
+    # Pages opt in per page with `settings.panel: gif`; everything else stays on
+    # frames, so a clock or a weather page is unaffected.
+    mode: frames
     # Per-frame push timeout (ms) and delay before reconnecting (ms).
     timeout: 5000
     reconnectDelay: 5000
@@ -97,6 +107,10 @@ server:
   # Never use 5000 here if the legacy app is running next to you. Development
   # uses 5010.
   port: 5000
+  # Address the panel uses to fetch animations in `gif` mode. Empty means "the
+  # host's first non-internal IPv4", which is what a LAN device should reach;
+  # 127.0.0.1 would never work because the device does the fetching.
+  publicHost: ''
   # Smoothing delay applied by the browser preview (ms).
   previewDelay: 180
 

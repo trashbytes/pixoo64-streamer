@@ -1,8 +1,15 @@
 #!/usr/bin/env node
-// Turn a GIF into a panel background: 64x64, every source frame kept and shown
-// one per rendered panel frame (5 fps, so a 12 fps source plays 2.4x slower
-// rather than losing frames), a single exact palette and the pixel-exact
+// Turn a GIF into a panel background: 64x64, one exact palette, the pixel-exact
 // downscale.
+//
+// The panel now plays GIFs natively (see `panel: gif` on the gifs page), so a
+// background is no longer re-timed to a 5 fps render loop. The default therefore
+// keeps the SOURCE's timing: a 12 fps GIF plays at 12 fps. Pass --fps only to
+// deliberately re-time a clip.
+//
+// Measured device limit: ~29 distinct frames per second are actually shown, so
+// rates above ~28 fps gain nothing but produce a slower, heavier file. The script
+// warns above that.
 //
 //   node scripts/gif-to-panel.js in.gif [name] [options]
 //
@@ -29,7 +36,12 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 const PANEL = 64;
-const DEFAULT_FPS = 5;
+// 0 means "keep the source timing". Re-timing is only wanted on request now that
+// the panel decodes the file itself.
+const DEFAULT_FPS = 0;
+// Measured: the panel shows ~29 distinct frames per second. Above that, frames are
+// silently dropped, so a higher rate only costs weight and playback speed accuracy.
+const PANEL_MAX_FPS = 28;
 const DEFAULT_DIR = 'pages/gifs/assets/backgrounds';
 // What the existing backgrounds look like: a 6-16 s loop, comfortably under a
 // couple of hundred kilobytes. Both are budget limits (memory, load time), not
@@ -92,11 +104,11 @@ function parseArgs(argv) {
     else positional.push(arg);
   }
   if (positional.length === 0) fail('usage: gif-to-panel.js <file.gif> [name] [--out dir]');
-  if (!Number.isFinite(options.fps) || options.fps <= 0) fail('--fps must be a positive number');
+  if (!Number.isFinite(options.fps) || options.fps < 0) fail('--fps must be zero (keep source timing) or a positive number');
   return { input: positional[0], name: positional[1], ...options };
 }
 
-const { input, name, out, fps, frames: maxFrames, force, dryRun } = parseArgs(process.argv.slice(2));
+const { input, name, out, frames: maxFrames, force, dryRun } = parseArgs(process.argv.slice(2));
 
 if (!fs.existsSync(input)) fail(`${input} does not exist`);
 
@@ -104,6 +116,21 @@ const source = probe(input);
 if (source.width < PANEL || source.height < PANEL) {
   fail(`source is ${source.width}x${source.height}, smaller than ${PANEL}x${PANEL}`);
 }
+
+// A source-timed conversion keeps every frame and its own delay, so the panel shows
+// the clip at the rate it was authored. A requested --fps renumbers frames onto the
+// new timeline instead of dropping any.
+function parseArgsFps(argv, source) {
+  const i = argv.indexOf('--fps');
+  const requested = i === -1 ? DEFAULT_FPS : Number(argv[i + 1]);
+  if (requested > 0) return requested;
+  // Source timing: the GIF's own average rate. A still image has none, so fall back
+  // to a single frame per second rather than dividing by zero.
+  const rate = source.fps > 0 ? source.fps : 1;
+  return Math.min(PANEL_MAX_FPS, Math.max(1, Math.round(rate)));
+}
+
+const fps = parseArgsFps(process.argv.slice(2), source);
 
 // A square crop keeps a non-square source filling the panel instead of
 // letterboxing it into black bars; a square source needs no crop at all.
