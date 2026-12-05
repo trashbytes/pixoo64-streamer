@@ -1,15 +1,15 @@
 // Pixoo64 hardware driver. Wraps pixoo-api with reconnection, a per-frame
-// push timeout and a periodic white-balance refresh. Failures never throw to
-// the caller: the device is simply marked offline and a reconnect is scheduled.
+// push timeout and the white-balance refresh. Failures never throw to the
+// caller: the device is simply marked offline and a reconnect is scheduled.
 
 import { PixooAPI } from 'pixoo-api';
 import { createLogger } from '#core/log.js';
+import { createWhiteBalance } from './white-balance.js';
 
 export function createPixooDriver(pixooConfig, resolution, { log } = {}) {
   const logger = log ?? createLogger('pixoo');
   const enabled = Boolean(pixooConfig.host);
   let online = false;
-  let lastWhiteBalance = 0;
   let reconnectTimer = null;
   let stopped = false;
   let pixoo = null;
@@ -17,6 +17,21 @@ export function createPixooDriver(pixooConfig, resolution, { log } = {}) {
   if (enabled) {
     pixoo = new PixooAPI(pixooConfig.host, resolution.x);
   }
+
+  // A power cycle resets the panel to the factory white balance and does not fail
+  // a push, so the value is re-applied on every connect instead of only by the
+  // interval timer. A failed apply means the device is gone: go offline so the
+  // reconnect that follows applies it again.
+  const balance = createWhiteBalance({
+    host: pixooConfig.host,
+    rgb: pixooConfig.whiteBalance.rgb,
+    interval: pixooConfig.whiteBalance.interval,
+    log: logger,
+    onFailure: () => {
+      online = false;
+      scheduleReconnect(pixooConfig.reconnectDelay);
+    },
+  });
 
   function scheduleReconnect(delay) {
     if (stopped) return;
@@ -31,23 +46,11 @@ export function createPixooDriver(pixooConfig, resolution, { log } = {}) {
       await pixoo.initialize();
       online = true;
       logger.info(`connected to Pixoo at ${pixooConfig.host}`);
+      await balance.apply();
     } catch (error) {
       online = false;
       logger.warn(`Pixoo unavailable (${error?.message ?? error}), retrying`);
       scheduleReconnect(pixooConfig.reconnectDelay);
-    }
-  }
-
-  async function refreshWhiteBalance() {
-    const { interval, rgb } = pixooConfig.whiteBalance;
-    if (interval > 0 && Date.now() - lastWhiteBalance > interval) {
-      lastWhiteBalance = Date.now();
-      try {
-        await pixoo.setWhiteBalance(...rgb);
-      } catch {
-        online = false;
-        scheduleReconnect(pixooConfig.reconnectDelay);
-      }
     }
   }
 
@@ -63,7 +66,6 @@ export function createPixooDriver(pixooConfig, resolution, { log } = {}) {
         );
       }
     }
-    await refreshWhiteBalance();
     try {
       await Promise.race([
         pixoo.push(),
@@ -81,6 +83,7 @@ export function createPixooDriver(pixooConfig, resolution, { log } = {}) {
   function stop() {
     stopped = true;
     online = false;
+    balance.stop();
     clearTimeout(reconnectTimer);
   }
 

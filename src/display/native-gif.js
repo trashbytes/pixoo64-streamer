@@ -18,14 +18,25 @@
 // ceiling instead of optimising around it.
 
 import { createLogger } from '#core/log.js';
+import { createWhiteBalance } from './white-balance.js';
 
-export function createNativeGifDriver({ host, log, getUrl }) {
+export function createNativeGifDriver({ host, log, getUrl, whiteBalance }) {
   const logger = log ?? createLogger('gif-driver');
   const enabled = Boolean(host);
   let online = false;
   let stopped = false;
   let currentKey = null;
   let inflight = null;
+
+  // This driver posts directly instead of through pixoo-api, and the panel forgets
+  // its white balance on a power cycle without failing a command. So the value is
+  // applied after every handover — the only sign of life this driver gets — and
+  // refreshed by the timer in between.
+  const balance = createWhiteBalance({
+    host,
+    rgb: whiteBalance?.rgb ?? [100, 100, 40],
+    interval: whiteBalance?.interval ?? 0,
+  });
 
   async function post(body, timeout = 20000) {
     const res = await fetch(`http://${host}/post`, {
@@ -59,6 +70,9 @@ export function createNativeGifDriver({ host, log, getUrl }) {
         await post({ Command: 'Device/PlayTFGif', FileType: 2, FileName: url });
         currentKey = key ?? null;
         online = true;
+        // The first accepted command is what proves the device is up again, and the
+        // interval timer would otherwise leave the factory value in place for hours.
+        await balance.apply();
         logger.debug(`playing "${name}" natively from ${url}`);
         return { ok: true, url, key: key ?? null };
       } catch (error) {
@@ -87,6 +101,7 @@ export function createNativeGifDriver({ host, log, getUrl }) {
   function stop() {
     stopped = true;
     online = false;
+    balance.stop();
   }
 
   if (!enabled) logger.info('native gif driver disabled (no pixoo host)');

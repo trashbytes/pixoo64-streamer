@@ -75,10 +75,15 @@ test('gif mode: the panel receives the animation url instead of frames', async (
     assert.equal(urls.length, 1);
     // The command names the animation file directly — that is the whole point: the
     // device fetches and decodes it, so no per-frame POST happens.
-    assert.equal(device.commands.length, 1);
-    assert.equal(device.commands[0].Command, 'Device/PlayTFGif');
-    assert.equal(device.commands[0].FileType, 2);
-    assert.equal(device.commands[0].FileName, 'http://h/panel/backgrounds-a.gif');
+    const play = device.commands.filter((c) => c.Command === 'Device/PlayTFGif');
+    assert.equal(play.length, 1);
+    assert.equal(play[0].Command, 'Device/PlayTFGif');
+    assert.equal(play[0].FileType, 2);
+    assert.equal(play[0].FileName, 'http://h/panel/backgrounds-a.gif');
+    // A handover is the first contact with the device after a power cycle, which
+    // resets the white balance, so it must be re-applied here — not only per timer.
+    const balance = device.commands.find((c) => c.Command === 'Device/SetWhiteBalance');
+    assert.deepEqual([balance.RValue, balance.GValue, balance.BValue], [100, 100, 40]);
     assert.equal(d.mode(), 'gif');
   } finally {
     globalThis.fetch = originalFetch;

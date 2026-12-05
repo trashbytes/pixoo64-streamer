@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDisplay } from '../../src/display/index.js';
 import { createPixooDriver } from '../../src/display/pixoo.js';
+import { startMockPixoo } from '../helpers/mock-pixoo.js';
 
 const resolution = { x: 2, y: 2 };
 
@@ -166,6 +167,45 @@ test('a driver without a host reports online: false', () => {
     assert.equal(status.enabled, false);
   } finally {
     driver.stop();
+  }
+});
+
+// The panel forgets its white balance on every power cycle and a reboot does not
+// fail a push, so a reconnect is the only moment the app can notice. Both the first
+// connect and a later one must therefore apply it, not only the interval timer.
+test('every connect re-applies the white balance', async () => {
+  const pixoo = await startMockPixoo();
+  const driver = createPixooDriver(
+    {
+      host: pixoo.host,
+      timeout: 500,
+      reconnectDelay: 60000,
+      // The timer stays off on purpose: this test covers the reconnect, not the tick.
+      whiteBalance: { rgb: [100, 100, 40], interval: 0 },
+    },
+    resolution,
+    { log: { debug() {}, info() {}, warn() {}, error() {} } },
+  );
+  try {
+    const applied = () =>
+      pixoo.commands.filter((c) => c.Command === 'Device/SetWhiteBalance');
+
+    // The first frame proves the connect; the white balance POST follows it, so
+    // wait for the command rather than for the frame.
+    await pixoo.waitForFrame(5000);
+    for (let i = 0; i < 200 && applied().length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(driver.status().online, true);
+    assert.equal(applied().length, 1, 'the first connect applies the white balance');
+
+    await driver.connect();
+    assert.equal(applied().length, 2, 'a reconnect applies it again');
+    const last = applied()[1];
+    assert.deepEqual([last.RValue, last.GValue, last.BValue], [100, 100, 40]);
+  } finally {
+    driver.stop();
+    await pixoo.close();
   }
 });
 

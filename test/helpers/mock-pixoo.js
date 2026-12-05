@@ -6,6 +6,9 @@ import * as http from 'http';
 
 export async function startMockPixoo() {
   const frames = [];
+  // Every POST body, so a test can assert on non-frame commands (white balance,
+  // channel selection) without decoding the frames.
+  const commands = [];
 
   const server = http.createServer((req, res) => {
     if (req.method !== 'POST' || req.url !== '/post') {
@@ -23,6 +26,8 @@ export async function startMockPixoo() {
       } catch {
         payload = {};
       }
+
+      commands.push(payload);
 
       if (payload.Command === 'Draw/SendHttpGif' && payload.PicData) {
         const rgb = Buffer.from(payload.PicData, 'base64');
@@ -46,6 +51,9 @@ export async function startMockPixoo() {
     port,
     get frames() {
       return frames;
+    },
+    get commands() {
+      return commands;
     },
     lastFrame() {
       return frames[frames.length - 1];

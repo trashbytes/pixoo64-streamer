@@ -58,6 +58,9 @@ export function createDisplay({
       host: pixooConfig.host,
       log: createLogger('pixoo-gif'),
       getUrl: publishGif,
+      // The gif driver posts directly instead of through pixoo-api, so it applies
+      // the panel's white balance itself (the device resets it on a power cycle).
+      whiteBalance: pixooConfig.whiteBalance,
     })
     : null;
   let activeState = false;

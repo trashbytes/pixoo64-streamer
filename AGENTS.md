@@ -193,6 +193,14 @@ configured at all.
   page change resets the timer**.
 - Driver failures must never crash the render loop — mark the device offline and retry after
   `display.pixoo.reconnectDelay`.
+- **The white balance is applied on every (re)connect, not only by its interval timer.**
+  `src/display/white-balance.js` owns the one `Device/SetWhiteBalance` call; each driver builds its own
+  instance from `display.pixoo.whiteBalance`. A power cycle resets the panel to the factory value and
+  does **not** fail a push, so the timer alone leaves a freshly rebooted device on the factory setting
+  for up to `interval` (6 h). The frame driver applies it right after `pixoo.initialize()` (a failed
+  apply goes offline and reconnects, which applies it again), the gif driver after every accepted
+  handover (the only sign of life it gets), and the timer keeps it fresh afterwards. `interval: 0`
+  disables the timer only — never the reconnect apply.
 
 ## Server
 
