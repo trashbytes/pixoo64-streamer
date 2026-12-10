@@ -85,11 +85,7 @@ have used — which is why the app now hands over the original file unchanged.
 On the native path the **device** draws the frames, so nothing can be composited on
 top: no clock over a video, no text over an animation. That is why the mode is a
 per-page setting (`settings.panel: gif`) rather than global. Pages that draw
-themselves (clock, weather, temps, maze, youtube) keep per-frame pushes.
-
-`maze` stays at 5 fps deliberately: it is a per-pixel raycaster whose motion is
-tuned in whole frames, and it shares the panel's frame budget with whatever page is
-active.
+themselves (clock, weather, temps, youtube) keep per-frame pushes.
 
 ## Tooling
 

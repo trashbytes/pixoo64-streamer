@@ -25,16 +25,9 @@ above, and forbids selling or modifying them.
 (<https://creativecommons.org/licenses/by/3.0/>). Its copyright and license
 strings are embedded in the font file.
 
-## Maze tiles (`pages/maze/assets/`)
-
-`Dungeon Crawl 32x32 tiles` (Chris Hamons and the Dungeon Crawl Stone Soup
-artists) — <https://opengameart.org/content/dungeon-crawl-32x32-tiles>, CC0 1.0.
-The per-file mapping is in `pages/maze/assets/CREDITS.md`; the two hand sprites
-are generated in-repo by `scripts/generate-maze-hands.js`.
-
 ## Background GIFs (`pages/gifs/assets/backgrounds/`)
 
-The provenance of these files is not documented in the repository. Before
-publishing, confirm that they are the author's own work or carry a license that
-allows redistribution; an unverified third-party GIF (such as the removed
-`pokemon.gif`) does not belong in a public repository.
+The nine GIFs come from Divoom's online gallery. The original authors are not
+recorded, so there is neither an attribution nor a redistribution license for
+them. Shipping them in a public repository is a licensing risk: replace them
+with own or freely licensed artwork, or remove them, before publishing.

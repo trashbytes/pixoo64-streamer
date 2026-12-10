@@ -112,10 +112,6 @@ page has rendered, so nothing paints over it and it survives a page change.
 - The tint is baked into the pixels, not an `rgba()` fill: the hardware driver
   pushes RGB only, so a translucent box would reach the panel as solid black.
 
-One documented exception: on `maze`, `left`/`right` turn the camera 90° in place and `select`
-generates a new maze (the walk is never paused, so the page has nothing to play/pause). Do not
-"fix" it back to the table.
-
 ## Pages
 
 A page is a directory under `pages/` (`page.js` + `config.yaml` + optional `assets/`).
@@ -240,10 +236,7 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   process, decoder or timer keyed on either spawns one per frame — key such a cache on
   `settings`, which the loader builds exactly once per page.
 - **The rotation order is part of the product**: `gifs` 0, `clock` 1, `weather` 2, `temps` 3,
-  `maze` 4, `youtube` 5.
-- **`maze` runs at 5 fps and that is its maximum** — a faster page only competes with the
-  panel's own frame budget; do not raise it. Keep the walking speed under ~1 cell/s for the same
-  reason: at 5 fps every extra cell per second is a visible jump.
+  `youtube` 4.
 - **The panel's real fps ceiling is not 5, but per-frame pushes are capped at ~7.** Full
   measurements, method and pitfalls: `docs/panel-framerate.md`. The short of it: one
   `Draw/SendHttpGif` POST costs ~40 ms of round trip plus ~120 ms for the 12 KB payload, and the
@@ -268,44 +261,6 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
 - **`gif-to-panel.js` keeps the source timing by default (`--fps 0`).** Re-timing to the render
   loop's 5 fps was right when frames were pushed; with native playback it would just slow the art
   down. It clamps to 28 fps, because above that the device drops frames anyway.
-- **The maze biomes are zones, not one per maze.** `assignZones()` in `themes.js` splits the grid
-  into 2-3 contiguous biomes by corridor distance, and the renderer resolves the biome per cell (so
-  a corridor can lead from a crypt into a crystal cavern). There are four biomes on purpose: more
-  than that is not distinguishable at 64x64. **A room is one biome** (its cells are settled to the
-  majority zone) and every room opening is one cell wide, so a biome change always happens in a
-  one-cell corridor or doorway.
-- **Rooms are carved, not built.** `generateMaze({ rooms })` opens the inner walls of a 3x3 (or
-  4x3) rectangle and leaves its perimeter alone, so a room is entered through the openings the maze
-  already carved. A room's wall gets a door, a banner and a torch, never a floor prop.
-- **An encounter freezes the walk, but only with the view settled.** A monster within `ENGAGE` cells
-  ahead and in line of sight stops `move()` and the turn handling — and only when no turn is in
-  flight (`state.turn === null`), so a mob is never fought mid-rotation. `runFight()` then lands one
-  hit every `HIT_INTERVAL`, draws the damage numbers through `drawText` (the only canvas-helper
-  drawing on this page) and removes the monster after its death flash. Monsters float with their
-  centre on the horizon (`eyeLevel`) and never step closer than `MIN_GAP`.
-- **The walk is stepwise, not a glide, and every phase is a whole number of frames.** At 5 fps:
-  8 frames per cell (`speed: 0.625`), 2 frames of pause after the arrival (`PAUSE_SECONDS: 0.4`),
-  2 frames for a turn (`TURN_SECONDS: 0.4`). The pending turn is stored in `state.pending` and only
-  starts once the pause is over, so a step never runs straight into a rotation. Do not use a
-  duration that is not a multiple of the frame time — it makes the pause and the turn length
-  jitter by a frame, which reads as stuttering.
-- **A wall face is one cell wide and one cell tall (`WALL_HEIGHT = 1`), so one 32x32 tile covers it
-  once.** Never squash, crop or re-tile the wall art to fit: two neighbouring cells show two tiles
-  side by side, undistorted. Decorations (door, banner, wall torch) are drawn over the biome's own
-  stone and alpha-composited into it, so their transparent texels show stone instead of black.
-- **A neighbouring biome is veiled (`PORTAL_VEIL`).** Anything outside the camera's own zone is
-  mixed 50% toward its fog colour, so walking into a new biome reads as passing a portal instead of
-  seeing two stone types patched together.
-- **Nothing stands on the floor.** Every decoration is a wall face: a door, a banner or a wall torch,
-  registered in `state.faces` for both of its cells (the DDA reports the cell the ray stands in) and
-  textured onto that face instead of the biome's stone. Wall torches also carry a light
-  (`state.torches` -> `lights`), and the walker's own torch lights the near floor and walls
-  (`handGlowAt`); the light is a warm hue shift, not added brightness, and every channel goes through
-  the highlight roll-off in `writePixel`, which is what keeps a lit ceiling from clipping to white.
-- **`maze` is the one page that writes its own frame.** `pages/maze/render.js` is a per-pixel
-  raycaster (texture-mapped walls, floor casting, sprite billboards against a per-column z-buffer);
-  `themes.js` is the biome table, `sprites.js` the wall decor and monster placement, and the walk/camera
-  state stays in `page.js`. The renderer is a pure function of its arguments — keep it that way.
 - **`youtube` needs two host binaries that are not npm dependencies.** `ffmpeg` and a
   current `yt-dlp` must exist on the host that runs the app (`pages/youtube/config.yaml`
   carries the install lines). yt-dlp breaks whenever YouTube changes the player, so the
@@ -376,14 +331,10 @@ internet, well under a minute. Helpers: `mock-ha.js` (real HA WS protocol), `moc
   Our own backgrounds are written as full frames regardless
   (`scripts/gif-to-panel.js` passes `-gifflags -offsetting-transdiff`), so a background
   always paints the whole panel.
-- **The maze art is CC0 and credits live next to it.** `pages/maze/assets/` holds the wall, floor,
-  sprite and prop tiles from the Dungeon Crawl 32x32 set; `pages/maze/assets/CREDITS.md` is the
-  courtesy notice and `walls/hedge.png` is generated in-repo from `floors/grass.png`. Do not add
-  art from a differently licensed source without updating that file.
 
 ## Development and deployment
 
-- Development happens in **LXC 108** (`~/projects/pixoo64-streamer`).
+- Development happens in `~/projects/pixoo64-streamer`.
 - Development must **never drive the real LED panel**: use `PIXOO_PREVIEW_PORT=5010` (or an
   ephemeral port in tests) and point `display.pixoo.host` at a mock or leave it empty. Never
   bind port 5000 on the deployment host.

@@ -12,7 +12,7 @@
 # (or listed in display.rotation.only). Playback pauses itself when the page is
 # left, so it costs nothing while another page is shown.
 enabled: true
-order: 5
+order: 4
 # The decoder is pinned to the page frame rate: one HTTP frame per tick is the
 # panel's budget, and a different value here also changes the ffmpeg output.
 framerate: 5

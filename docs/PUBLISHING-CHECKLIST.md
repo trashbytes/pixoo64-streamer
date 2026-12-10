@@ -8,11 +8,12 @@ What is still open before this repository can be made public. The items under
 - [ ] **The license is unchosen.** No `LICENSE` file exists and none should be
       added until the owner decides. Until then the default is "all rights
       reserved", which is not what a public repository normally wants.
-- [ ] **Provenance of the background GIFs.**
-      `pages/gifs/assets/backgrounds/` holds nine GIFs whose origin is not
-      documented. Confirm they are the author's own work or carry a license that
-      allows redistribution. `pokemon.gif` was removed as unverified
-      third-party material.
+- [ ] **Provenance of the background GIFs.** The nine GIFs in
+      `pages/gifs/assets/backgrounds/` come from Divoom's online gallery; the
+      original authors are not recorded, so there is no attribution and no
+      redistribution license for them. Replace them with own or freely licensed
+      artwork, or drop the files from the repository before publishing.
+      `pokemon.gif` was already removed as unverified third-party material.
 
 ## Repository metadata (GitHub)
 
@@ -58,6 +59,9 @@ What is still open before this repository can be made public. The items under
   gone. `assets/nosignal.png` stays: two tests use it as a sample image.
 - **`scripts/deploy.sh` generalised.** It reads `DEPLOY_DIR`, `DEPLOY_HOST` and
   `DEPLOY_PORT` from the environment instead of naming a specific host.
+- **The maze page is gone.** Its 34 files, the hand-sprite generator and its
+  unit test were removed; the `youtube` page moved up to order 4 and the page
+  lists in the docs and tests were updated.
 - **`package.json`** no longer sets `"private": true`.
 
 ## The Home Assistant token
