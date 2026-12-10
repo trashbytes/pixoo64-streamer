@@ -9,9 +9,10 @@ entity state or event-bus event — and is mapped to actions by a small declarat
 rule list in `config.yaml`. It runs fine with no display attached, in
 preview-only mode, so you can develop pages without hardware.
 
-<!-- screenshot: the virtual screen -->
-> **Screenshot:** the browser preview of the virtual screen goes here. See
-> `docs/PUBLISHING-CHECKLIST.md`; no image has been added yet.
+![The weather page on the virtual screen](docs/screenshot.png)
+
+Every frame is served to the browser preview exactly as the panel receives it;
+the screenshot is one of those frames, scaled up eight times without smoothing.
 
 ## Features
 
@@ -281,5 +282,5 @@ Pixoo received pixel data with the expected colours.
 
 ## License
 
-No license has been chosen yet. Until the owner adds one, the project is
-"all rights reserved" by default.
+MIT — see [`LICENSE`](LICENSE). The bundled fonts keep their own licenses, which
+the project's license does not override; `assets/fonts/LICENSES.md` lists them.
