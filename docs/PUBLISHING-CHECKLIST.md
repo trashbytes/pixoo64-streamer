@@ -5,37 +5,31 @@ What is still open before this repository can be made public. The items under
 
 ## Open decisions
 
-- [ ] **The license is unchosen.** No `LICENSE` file exists and none should be
-      added until the owner decides. Until then the default is "all rights
-      reserved", which is not what a public repository normally wants.
+- [ ] **The old history still exists as a private archive repository.**
+      `trashbytes/pixoo64-streamer-archive` holds the pre-cleanup commits,
+      including the home address and the Divoom GIFs. The public repository is a
+      fresh one, so nothing of this is reachable from there — but the archive
+      should be deleted once it is no longer needed. The token lacks the
+      `delete_repo` scope: `gh auth refresh -h github.com -s delete_repo`, then
+      `gh repo delete trashbytes/pixoo64-streamer-archive --yes`.
 
-## Repository metadata (GitHub)
+## Repositories
 
-- [ ] **No repository description.** Use the first sentence of `README.md`.
-- [ ] **No topics.** Add a few relevant ones (`pixoo64`, `divoom`,
-      `home-assistant`, `nodejs`) so the project is discoverable.
-- [ ] **No social preview image.**
-
-## Screenshots
-
-- [ ] **Screenshots for the README are still missing.** The README carries a
-      `<!-- screenshot: the virtual screen -->` placeholder and a note; no image
-      file exists in the repository. Capture the browser preview (the virtual
-      screen) with a real or mock page running, then replace the placeholder.
-      `node scripts/capture.js --port 5010 --frames 5 --out tmp/frames` writes
-      PNG frames of the live stream and is a good starting point.
-
-## Optional hardening
-
-- [ ] **Delete and re-create the GitHub repository before flipping it public.**
-      The history was rewritten twice with `git filter-repo` and force-pushed, so
-      no branch reaches the old commits and they cannot be fetched by SHA. GitHub
-      may still keep the unreachable objects server-side until it garbage
-      collects them. A freshly created repository is the only way to be certain
-      nothing of the old history remains there. Nothing is lost: the clean
-      history is complete locally.
+- [ ] **No social preview image.** GitHub has no API for it; upload
+      `docs/screenshot.png` in *Settings → Social preview*.
+- [x] **Description and topics are set.**
+- [x] **License is MIT** (`LICENSE`), and the README points at it.
 
 ## Done
+
+- **Clean repository.** The public repository is a fresh one
+  (`trashbytes/pixoo64-streamer`) whose complete history is the cleaned
+  history; the old repository was renamed to `pixoo64-streamer-archive`
+  (private) and needs deleting (see above). The deploy host got a new ssh
+  deploy key, verified with a real `scripts/deploy.sh` run.
+- **README screenshot.** `docs/screenshot.png` is a frame of the weather page
+  from the preview stream, scaled up eight times without smoothing; it replaced
+  the placeholder in the README.
 
 - **Personal identifiers removed.** The weather page used the author's home
   address and the Zigbee address of a local sensor as entity ids; both, and the
