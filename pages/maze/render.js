@@ -170,20 +170,147 @@ function writePixel(
 // One entry per biome: the textures and the lighting numbers resolved once per
 // frame, so the inner loops only index a small array instead of a theme object.
 function themeInfo(themes, textures) {
-  return themes.map((theme) => ({
-    wall: textures[theme.wall] ?? null,
-    floor: textures[theme.floor] ?? null,
-    ceiling: theme.sky ? null : textures[theme.ceiling] ?? null,
-    skyZenith: theme.sky ? parseHex(theme.sky[0]) : null,
-    skyLow: theme.sky ? parseHex(theme.sky[1]) : null,
-    fog: parseHex(theme.fog),
-    falloff: theme.falloff,
-    ambient: theme.ambient,
-    floorLight: theme.floorLight ?? 0,
-    // The tiles are dark art (a cobble floor averages 54/255), so a theme lifts
-    // its light with a gain; without it the panel shows an unreadable murk.
-    gain: theme.gain ?? 1,
-  }));
+  return themes.map((theme) => {
+    const wall = textures[theme.wall] ?? null;
+    return {
+      wall: wall ? stoneTile(wall) : null,
+      floor: textures[theme.floor] ?? null,
+      ceiling: theme.sky ? null : textures[theme.ceiling] ?? null,
+      skyZenith: theme.sky ? parseHex(theme.sky[0]) : null,
+      skyLow: theme.sky ? parseHex(theme.sky[1]) : null,
+      fog: parseHex(theme.fog),
+      falloff: theme.falloff,
+      ambient: theme.ambient,
+      floorLight: theme.floorLight ?? 0,
+      // The tiles are dark art (a cobble floor averages 54/255), so a theme lifts
+      // its light with a gain; without it the panel shows an unreadable murk.
+      gain: theme.gain ?? 1,
+    };
+  });
+}
+
+// One square stone tile per biome, built from the wall art the first time the
+// renderer sees it, so the per-frame cost stays a single map lookup.
+const stoneTiles = new WeakMap();
+const WALL_TILE = 32;
+const BLOCKS = 5;
+const JOINT = 0.2;
+// The stone faces read against the mortar, which is the art at `JOINT`. This is
+// the lift that separates the two; it tracks the peak brightness the renderer
+// reaches (a lit crypt floor is around 120-250).
+const FACE_LIFT = 1.6;
+
+// The wall art is pre-squashed: a 32x13 tile is the square 32x32 picture
+// stretched to the wall's aspect (one cell wide, `WALL_HEIGHT` tall), which is
+// why a repeat of it reads as wide flat bars. Doubling `wallHeight` is not an
+// option (the wall would fill the screen at every junction), so the tile is
+// rebuilt as square stones here and the renderer repeats it once per cell: the
+// stones stay square whatever the wall height. The art is not cropped and not
+// stretched: it is the material of the stones, and the tile is derived in the
+// renderer so the PNG stays exactly the source.
+function stoneTile(texture) {
+  const cached = stoneTiles.get(texture);
+  if (cached) return cached;
+  if (texture.height === texture.width) {
+    stoneTiles.set(texture, texture);
+    return texture;
+  }
+  const width = texture.width;
+  // The tile is the squashed picture squared: `height / width` of the row
+  // resolution. The whole art lands in the tile with its aspect kept, every
+  // source texel in its own cell.
+  const rows = texture.height;
+  const data = new Uint8ClampedArray(width * width * 4);
+  // The art is a fine, noisy pebble texture with no joints of its own: at one
+  // texel per texel it reads as gravel. The tile is therefore cut into a square
+  // grid of stones, each course taking the mean of its own rows of the art as
+  // its colour, with the art's variation kept inside the stone as grain. A face
+  // only a few texels tall then shows stones instead of a wash.
+  const squareRows = Math.round((WALL_TILE * rows) / width);
+  const squared = new Uint8ClampedArray(width * width * 4);
+  for (let y = 0; y < width; y++) {
+    const ty = clamp(Math.floor((y * squareRows) / width), 0, rows - 1);
+    squared.set(texture.data.subarray(ty * width * 4, (ty + 1) * width * 4), y * width * 4);
+  }
+  const source = (x, y) => {
+    const at =
+      (Math.min(width - 1, y) * width + Math.min(width - 1, ((x % width) + width) % width)) * 4;
+    return at;
+  };
+  const block = Math.max(3, Math.round(width / BLOCKS));
+  // A square grid of `BLOCKS` by `BLOCKS` stones, in art rows.
+  const rowCourse = Math.max(2, Math.round(rows / BLOCKS));
+  // The art is 13 squashed rows, so simple stretching alternates a light and a
+  // dark row inside one course. Each course therefore takes the mean of its own
+  // rows as its colour, which keeps every stone an even block instead of a
+  // stripe.
+  const courseColour = (courseTop) => {
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (let by = courseTop; by < Math.min(rows, courseTop + rowCourse - 1); by++) {
+      for (let bx = 0; bx < width; bx++) {
+        const from = source(bx, by);
+        sum[0] += squared[from];
+        sum[1] += squared[from + 1];
+        sum[2] += squared[from + 2];
+        count++;
+      }
+    }
+    return count === 0 ? [0, 0, 0] : [sum[0] / count, sum[1] / count, sum[2] / count];
+  };
+  const courses = [];
+  for (let row = 0; row < rows; row += rowCourse) {
+    const colour = courseColour(row);
+    courses.push({
+      colour,
+      level: colour[0] * 0.299 + colour[1] * 0.587 + colour[2] * 0.114,
+      mortar: [colour[0] * JOINT, colour[1] * JOINT, colour[2] * JOINT],
+    });
+  }
+  for (let row = 0; row < rows; row++) {
+    const top = Math.floor((row * width) / rows);
+    const bottom = Math.max(top + 1, Math.floor(((row + 1) * width) / rows));
+    const rowStart = Math.floor(row / rowCourse) * rowCourse;
+    const inCourse = row - rowStart;
+    const course = courses[Math.floor(row / rowCourse)];
+    const stagger = Math.floor(row / rowCourse) % 2 === 0 ? 0 : Math.round(block / 2);
+    // One texel of mortar between two stones, at the course's own dark end: the
+    // joint is what makes a stone read as a block at 15 rows per face.
+    const jointY = inCourse === rowCourse - 1;
+    // The stone's light falls off a little toward its foot, so a face reads as
+    // a slab rather than a flat patch of colour.
+    const shade = (inCourse === 0 ? 1.08 : inCourse === rowCourse - 2 ? 0.92 : 1) * FACE_LIFT;
+    for (let x = 0; x < width; x++) {
+      const jointX = (x + stagger) % block === block - 1;
+      for (let y = top; y < bottom; y++) {
+        const at = (y * width + x) * 4;
+        if (jointX || jointY) {
+          data[at] = course.mortar[0];
+          data[at + 1] = course.mortar[1];
+          data[at + 2] = course.mortar[2];
+          continue;
+        }
+        // Stone face: the course's colour, with the art's own variation inside
+        // the stone kept to a narrow band (±10%), so it reads as stone and not
+        // as speckle.
+        const from = source(x, row);
+        const level = squared[from] * 0.299 + squared[from + 1] * 0.587 + squared[from + 2] * 0.114;
+        const grain = clamp(0.9 + (level - course.level) / 255, 0.9, 1.1);
+        data[at] = Math.min(255, course.colour[0] * grain * shade);
+        data[at + 1] = Math.min(255, course.colour[1] * grain * shade);
+        data[at + 2] = Math.min(255, course.colour[2] * grain * shade);
+      }
+    }
+  }
+  const tile = { width, height: width, data };
+  stoneTiles.set(texture, tile);
+  return tile;
+}
+
+// Exposed for the probe script and the tests: the square tile a wall texture is
+// rendered from.
+export function wallTile(texture) {
+  return stoneTile(texture);
 }
 
 // A maze may hold several biomes side by side: `zones` maps every grid cell to
@@ -438,15 +565,13 @@ export function renderFrame({
     // A wall of the neighbouring biome is veiled too, so a portal never shows
     // the other stone at full brightness.
     const fogMix = Math.min(1, distance / (FOG_RANGE + distance) + veilAt(cellX, cellY));
-    // u from the face's world coordinate along the wall. A square tile is one
-    // stone block and repeats once per cell across and once per cell down the
-    // face: the face is `wallHeight` cells tall, so it holds exactly
-    // `wallHeight` whole tiles and every stone keeps its square shape. The
-    // squashed 32x13 wall art cannot repeat without turning into flat bars, so
-    // it keeps covering the face once, as it was drawn to. Doors, banners and
+    // u from the face's world coordinate along the wall. A stone tile is one
+    // block and repeats once per cell across and once per cell down the face:
+    // the face is `wallHeight` cells tall, so it holds exactly `wallHeight`
+    // whole tiles and every stone keeps its square shape. The squashed art
+    // keeps covering the face once, as it was drawn to. Doors, banners and
     // torches cover their face exactly once either way.
-    const squareTile = !decor && texHeight === texWidth;
-    const vScale = squareTile ? camera.wallHeight : 1;
+    const vScale = decor ? 1 : camera.wallHeight;
     const vStep = (texHeight * vScale) / lineHeight;
     let v = ((start - horizonRow) / lineHeight + HALF) * texHeight * vScale;
     // u is clamped once per column (float error only); v is clamped per row.

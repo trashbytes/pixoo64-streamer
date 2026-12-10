@@ -1,24 +1,25 @@
 # Publishing checklist
 
-An honest list of what is still open before this repository can be made public.
-Nothing here blocks day-to-day development; each item is a decision or a task
-for the owner.
+What is still open before this repository can be made public. The items under
+"Done" are finished; the open ones are decisions for the owner.
 
-## Licensing
+## Open decisions
 
-- [ ] **The license is unchosen.** The owner has deliberately left the license
-      open. No `LICENSE` file exists and none should be added until that decision
-      is made. Until then the default is "all rights reserved", which is not what
-      a public repository normally wants.
+- [ ] **The license is unchosen.** No `LICENSE` file exists and none should be
+      added until the owner decides. Until then the default is "all rights
+      reserved", which is not what a public repository normally wants.
+- [ ] **Provenance of the background GIFs.**
+      `pages/gifs/assets/backgrounds/` holds nine GIFs whose origin is not
+      documented. Confirm they are the author's own work or carry a license that
+      allows redistribution. `pokemon.gif` was removed as unverified
+      third-party material.
 
-## Repository metadata
+## Repository metadata (GitHub)
 
-- [ ] **No repository description.** GitHub still shows an empty description;
-      use the first sentence of `README.md`.
-- [ ] **No topics.** Add a few relevant topics (for example `pixoo64`,
-      `divoom`, `home-assistant`, `nodejs`) so the project is discoverable.
-- [ ] **No social preview image.** Upload the screenshot (see below) as the
-      social preview.
+- [ ] **No repository description.** Use the first sentence of `README.md`.
+- [ ] **No topics.** Add a few relevant ones (`pixoo64`, `divoom`,
+      `home-assistant`, `nodejs`) so the project is discoverable.
+- [ ] **No social preview image.**
 
 ## Screenshots
 
@@ -29,51 +30,39 @@ for the owner.
       `node scripts/capture.js --port 5010 --frames 5 --out tmp/frames` writes
       PNG frames of the live stream and is a good starting point.
 
-## Leftover assets
+## Optional hardening
 
-The shared `assets/` directory still holds files that no page references:
+- [ ] **Delete and re-create the GitHub repository before flipping it public.**
+      The history was rewritten with `git filter-repo` and force-pushed, so no
+      branch reaches the old commits and they cannot be fetched by SHA. GitHub
+      may still keep the unreachable objects server-side until it garbage
+      collects them. A freshly created repository is the only way to be certain
+      nothing of the old history remains there. Nothing is lost: the clean
+      history is complete locally.
 
-- [ ] `assets/background.png`
-- [ ] `assets/background.aseprite`
-- [ ] `assets/spritesheet.png`
-- [ ] `assets/sprites.aseprite`
-- [ ] `assets/emoji_*.png` (`emoji_bad.png`, `emoji_happy.png`,
-      `emoji_smiling.png`, `emoji_very_bad.png`, `emoji_very_happy.png`)
-- [ ] `assets/nosignal.png`
+## Done
 
-These are the leftovers of the legacy version. No page under `pages/` and no
-module under `src/` references them. **Decide whether to keep them**: either
-delete them before publishing, or move them into a page that actually uses them.
-`assets/fonts/` is the only part of the shared folder that is still used.
+- **Personal identifiers removed.** The weather page used the author's home
+  address and the Zigbee address of a local sensor as entity ids; both, and the
+  host addresses in the docs, are neutral placeholders now. The replacement was
+  applied to the working tree *and* to all of history.
+- **History verified clean.** No commit, branch or tag contains `am_weiher`,
+  `a4c1385`, `192.168.178.*` or the deployment host's name. `git log --all --
+  config.yaml .env db.json` prints nothing: the secret files were never
+  committed.
+- **Asset licenses documented.** `assets/fonts/LICENSES.md` names the author and
+  license of every bundled font, and `assets/fonts/KREATIVE-FreeLicense.txt`
+  ships the license text that the Berkelium and Pet Me fonts require.
+- **Unused assets removed.** Nine unreferenced fonts (including the
+  non-profit-only `cc.yal` set) and the leftovers of the legacy version are
+  gone. `assets/nosignal.png` stays: two tests use it as a sample image.
+- **`scripts/deploy.sh` generalised.** It reads `DEPLOY_DIR`, `DEPLOY_HOST` and
+  `DEPLOY_PORT` from the environment instead of naming a specific host.
+- **`package.json`** no longer sets `"private": true`.
 
-## Secrets and history
+## The Home Assistant token
 
-- [ ] **`db.json` and the repository-root `config.yaml` are gitignored and must
-      stay out of the history.** The root file is ignored by the `/config.yaml`
-      pattern in `.gitignore`, alongside `.env` and `db.json`. The page
-      configuration files (`pages/*/config.yaml`) are **not** ignored: they are
-      tracked and ship with the repository, because they carry the product's page
-      order, framerates and settings. Before publishing, verify that no secret
-      ever landed in a commit:
-
-      ```bash
-      git log --all -- config.yaml .env db.json
-      ```
-
-      The command should print nothing. It prints nothing as of this writing,
-      but it must be re-run once more immediately before the repository is made
-      public, after every remote branch and tag has been fetched.
-- [ ] **The Home Assistant token hard-coded in the legacy version should be
-      considered compromised and rotated.** Generate a fresh long-lived access
-      token in Home Assistant, update `.env` (and any deployed instance), and
-      revoke the old one. A token that was ever committed or pushed is burned,
-      even if it was later removed from the working tree.
-
-## Deployment script
-
-- [ ] **Decide whether `scripts/deploy.sh` stays in a public repository.**
-      It targets the author's own LXC (`root@your-host`, directory
-      `/root/pixoo64-streamer`, port 5000) and runs `pm2` there. It contains no
-      secrets, but it is meaningless to strangers and exposes the author's
-      network layout and hostname. Either remove it, generalise it, or document
-      clearly that it is a personal development helper.
+The legacy version already read its token from the environment, so this
+repository never carried one and nothing needs rotating because of it. A token
+that was ever pasted into a tracked file elsewhere is burned and must be
+revoked in Home Assistant.
