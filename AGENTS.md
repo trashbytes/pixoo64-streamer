@@ -52,6 +52,10 @@ No build step and no lint script. Runtime: Node ≥ 22.9, ES modules.
   tracked file.
 - A missing `display.pixoo.host` disables the hardware driver (preview-only) — the normal
   development mode.
+- **Personal values never go into a tracked file.** Entity ids, thresholds and the like live in
+  `pages/<name>/config.local.yaml` (gitignored, merged over the tracked `config.yaml` key by
+  key, `settings` one level deep) — the same file the deployed instance keeps on its host.
+  Background GIFs are personal content too: `pages/gifs/assets/backgrounds/` is gitignored.
 
 ## Control (Home Assistant → actions)
 

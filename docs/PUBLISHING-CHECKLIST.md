@@ -8,32 +8,6 @@ What is still open before this repository can be made public. The items under
 - [ ] **The license is unchosen.** No `LICENSE` file exists and none should be
       added until the owner decides. Until then the default is "all rights
       reserved", which is not what a public repository normally wants.
-- [ ] **Remove the Divoom GIFs before publishing, from the tip *and* from
-      history.** A `git rm` alone is not enough: every old commit would still
-      carry the files. Run this as the last step before flipping the repository
-      public, after copying the files out so the running instance keeps its
-      backdrops:
-
-      ```bash
-      # 1. keep a copy for the live instance, outside the repository
-      cp -r pages/gifs/assets/backgrounds /root/pixoo-backgrounds
-
-      # 2. drop them from the tip
-      git rm -r -q pages/gifs/assets/backgrounds
-      git commit -m "Remove the Divoom background GIFs"
-
-      # 3. and from every commit
-      git filter-repo --path pages/gifs/assets/backgrounds --invert-paths --force
-      git remote add origin https://github.com/<user>/pixoo64-streamer.git
-      git push --force origin main
-      ```
-
-      **Every rewrite invalidates existing checkouts.** The deployed instance
-      pulls with `git pull --ff-only`, which fails against a rewritten history;
-      re-clone it (or `git fetch && git reset --hard origin/main`) and copy the
-      backgrounds back into `pages/gifs/assets/backgrounds/` there. They stay
-      untracked on the server, which is exactly what `scripts/deploy.sh` already
-      tolerates.
 
 ## Repository metadata (GitHub)
 
@@ -54,8 +28,8 @@ What is still open before this repository can be made public. The items under
 ## Optional hardening
 
 - [ ] **Delete and re-create the GitHub repository before flipping it public.**
-      The history was rewritten with `git filter-repo` and force-pushed, so no
-      branch reaches the old commits and they cannot be fetched by SHA. GitHub
+      The history was rewritten twice with `git filter-repo` and force-pushed, so
+      no branch reaches the old commits and they cannot be fetched by SHA. GitHub
       may still keep the unreachable objects server-side until it garbage
       collects them. A freshly created repository is the only way to be certain
       nothing of the old history remains there. Nothing is lost: the clean
@@ -65,12 +39,22 @@ What is still open before this repository can be made public. The items under
 
 - **Personal identifiers removed.** The weather page used the author's home
   address and the Zigbee address of a local sensor as entity ids; both, and the
-  host addresses in the docs, are neutral placeholders now. The replacement was
-  applied to the working tree *and* to all of history.
-- **History verified clean.** No commit, branch or tag contains `am_weiher`,
-  `a4c1385`, `192.168.178.*` or the deployment host's name. `git log --all --
-  config.yaml .env db.json` prints nothing: the secret files were never
-  committed.
+  host addresses in the docs, are neutral placeholders. The replacement covers
+  the working tree *and* all of history.
+- **A deployment keeps its real settings outside the repository.**
+  `pages/<name>/config.local.yaml` is gitignored and overrides the tracked
+  `config.yaml` key by key, so the same checkout can carry placeholders and a
+  working configuration at once (see `docs/pages.md`).
+- **History verified clean.** No commit, branch or tag contains the home
+  address, the Zigbee address, the home subnet or the deployment host's name.
+  `git log --all -- config.yaml .env db.json` prints nothing: the secret files
+  were never committed.
+- **No third-party GIFs in the repository.** The nine backgrounds from Divoom's
+  gallery were removed from the tip and from every commit
+  (`filter-repo --path pages/gifs/assets/backgrounds --invert-paths`). The
+  directory is gitignored personal content now, documented by
+  `pages/gifs/README.md`; a fresh clone starts without backgrounds and the
+  integration test brings its own fixture.
 - **Asset licenses documented.** `assets/fonts/LICENSES.md` names the author and
   license of every bundled font, and `assets/fonts/KREATIVE-FreeLicense.txt`
   ships the license text that the Berkelium and Pet Me fonts require.
