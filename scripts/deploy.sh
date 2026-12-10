@@ -1,8 +1,12 @@
 #!/bin/bash
 #
-# Deploy pixoo64-streamer on the deployment host (root@your-host).
+# Deploy pixoo64-streamer to a host that already has the repository checked out
+# and the app registered in pm2.
 #
-# Usage:  bash scripts/deploy.sh
+# Usage:  DEPLOY_DIR=/path/to/pixoo64-streamer [DEPLOY_HOST=root@your-host] \
+#           [DEPLOY_PORT=5000] bash scripts/deploy.sh
+#
+# Run it on the host itself (the default) or over ssh with DEPLOY_HOST set.
 #
 # Pulls the latest main and reinstalls dependencies only when package.json or
 # package-lock.json changed. The modular version is the live service: the pm2
@@ -12,8 +16,12 @@
 set -euo pipefail
 
 APP=pixoo64-streamer
-DIR=/root/pixoo64-streamer
-PORT=5000
+DIR=${DEPLOY_DIR:-/root/pixoo64-streamer}
+PORT=${DEPLOY_PORT:-5000}
+
+if [ -n "${DEPLOY_HOST:-}" ]; then
+  exec ssh "$DEPLOY_HOST" "DEPLOY_DIR='$DIR' DEPLOY_PORT='$PORT' bash -s" < "$0"
+fi
 
 cd "$DIR"
 

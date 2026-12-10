@@ -1,3 +1,5 @@
+# Entities this page reads. The ids are placeholders: point them at your own
+# Home Assistant entities before the page shows anything.
 order: 2
 framerate: 5
 background: true
