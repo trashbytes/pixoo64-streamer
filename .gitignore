@@ -5,6 +5,9 @@
 # Per-deployment page overrides (real entity ids stay out of the repository)
 pages/*/config.local.yaml
 
+# Personal background GIFs for the gifs page
+pages/gifs/assets/backgrounds/
+
 # Runtime state written by lowdb
 db.json
 .db.json.tmp
