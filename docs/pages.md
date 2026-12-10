@@ -245,6 +245,24 @@ settings:          # free-form; merged over the page's `defaults`
   `config.yaml` win; the rest fall back to `defaults`. Both are plain objects,
   so the merge is shallow.
 
+### Keep your own entity ids out of the repository
+
+`config.yaml` is tracked, so anything in it ends up in every clone. A page that
+points at *your* Home Assistant entities therefore reads them from
+`config.local.yaml` in the same directory: it is gitignored, overrides
+`config.yaml` key by key, and merges `settings` one level deep so a single entry
+is enough.
+
+```yaml
+# pages/weather/config.local.yaml — gitignored, never committed
+settings:
+  weather_entity: weather.my_station
+  forecast_entity: sensor.my_station_forecast
+```
+
+The page then runs with the repository's placeholders until the local file
+overrides them, and the same file is what a deployed instance keeps on its host.
+
 ### `settings.panel: gif` — let the device play the animation
 
 By default the app pushes one frame per render tick, which the device caps at ~7 fps.

@@ -12,11 +12,33 @@ import { createLogger } from '#core/log.js';
 
 const log = createLogger('pages');
 
-function readPageConfig(dir) {
-  const file = path.join(dir, 'config.yaml');
-  if (!fs.existsSync(file)) return {};
+function readYamlConfig(file) {
+  if (!fs.existsSync(file)) return null;
   const parsed = parseYaml(fs.readFileSync(file, 'utf8'));
   return parsed && typeof parsed === 'object' ? parsed : {};
+}
+
+// `config.local.yaml` sits next to `config.yaml` and overrides it key by key.
+// The repository ships placeholders (entity ids, thresholds); a deployment keeps
+// its real values in the untracked local file. `settings` is merged one level
+// deep, so a local file can override a single setting and leave the rest alone.
+function mergeLocalConfig(base, local) {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(local)) {
+    const isObject = value && typeof value === 'object' && !Array.isArray(value);
+    if (key === 'settings' && isObject) {
+      merged.settings = { ...(base.settings ?? {}), ...value };
+    } else {
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
+function readPageConfig(dir) {
+  const base = readYamlConfig(path.join(dir, 'config.yaml')) ?? {};
+  const local = readYamlConfig(path.join(dir, 'config.local.yaml'));
+  return local ? mergeLocalConfig(base, local) : base;
 }
 
 // Requirements a page may declare. A declared requirement names a capability

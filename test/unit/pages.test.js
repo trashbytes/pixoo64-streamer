@@ -113,6 +113,23 @@ test('config.yaml settings override definePage defaults', async () => {
   assert.equal(pages[0].settings.size, 6);
 });
 
+test('config.local.yaml overrides config.yaml without repeating it', async () => {
+  const root = makeRoot('local-config');
+  const dir = addPage(root, 'sample', {
+    page: pageModule({ defaultSettings: { entity: 'sensor.default', size: 6 } }),
+    config: 'framerate: 7\nsettings:\n  entity: sensor.placeholder\n  size: 8\n',
+  });
+  fs.writeFileSync(
+    path.join(dir, 'config.local.yaml'),
+    'settings:\n  entity: sensor.mine\n',
+  );
+
+  const pages = await loadPages(root);
+  assert.equal(pages[0].settings.entity, 'sensor.mine');
+  assert.equal(pages[0].settings.size, 8);
+  assert.equal(pages[0].framerate, 7);
+});
+
 test('assets load with forward-slash relative keys', async () => {
   const root = makeRoot('assets');
   addPage(root, 'sample', {

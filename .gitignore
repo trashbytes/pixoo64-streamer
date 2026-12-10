@@ -2,6 +2,9 @@
 .env
 /config.yaml
 
+# Per-deployment page overrides (real entity ids stay out of the repository)
+pages/*/config.local.yaml
+
 # Runtime state written by lowdb
 db.json
 .db.json.tmp
