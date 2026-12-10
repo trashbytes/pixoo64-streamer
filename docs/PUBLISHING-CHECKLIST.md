@@ -8,12 +8,32 @@ What is still open before this repository can be made public. The items under
 - [ ] **The license is unchosen.** No `LICENSE` file exists and none should be
       added until the owner decides. Until then the default is "all rights
       reserved", which is not what a public repository normally wants.
-- [ ] **Provenance of the background GIFs.** The nine GIFs in
-      `pages/gifs/assets/backgrounds/` come from Divoom's online gallery; the
-      original authors are not recorded, so there is no attribution and no
-      redistribution license for them. Replace them with own or freely licensed
-      artwork, or drop the files from the repository before publishing.
-      `pokemon.gif` was already removed as unverified third-party material.
+- [ ] **Remove the Divoom GIFs before publishing, from the tip *and* from
+      history.** A `git rm` alone is not enough: every old commit would still
+      carry the files. Run this as the last step before flipping the repository
+      public, after copying the files out so the running instance keeps its
+      backdrops:
+
+      ```bash
+      # 1. keep a copy for the live instance, outside the repository
+      cp -r pages/gifs/assets/backgrounds /root/pixoo-backgrounds
+
+      # 2. drop them from the tip
+      git rm -r -q pages/gifs/assets/backgrounds
+      git commit -m "Remove the Divoom background GIFs"
+
+      # 3. and from every commit
+      git filter-repo --path pages/gifs/assets/backgrounds --invert-paths --force
+      git remote add origin https://github.com/<user>/pixoo64-streamer.git
+      git push --force origin main
+      ```
+
+      **Every rewrite invalidates existing checkouts.** The deployed instance
+      pulls with `git pull --ff-only`, which fails against a rewritten history;
+      re-clone it (or `git fetch && git reset --hard origin/main`) and copy the
+      backgrounds back into `pages/gifs/assets/backgrounds/` there. They stay
+      untracked on the server, which is exactly what `scripts/deploy.sh` already
+      tolerates.
 
 ## Repository metadata (GitHub)
 
