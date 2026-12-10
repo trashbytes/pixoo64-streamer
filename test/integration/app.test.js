@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as path from 'path';
+import { fileURLToPath } from 'url';
 import { bootApp } from '../helpers/app.js';
 import { collectFrames } from '../helpers/frame-client.js';
+
+const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const fixtureGif = path.join(repoRoot, 'test', 'fixtures', 'gifs-background.gif');
+const backgroundDir = path.join(repoRoot, 'pages', 'gifs', 'assets', 'backgrounds');
 
 async function waitFor(predicate, timeout = 5000) {
   const started = Date.now();
@@ -40,6 +47,13 @@ test('frames arrive on /stream', async (t) => {
 // calls a page's own backdrop(), so it must paint itself while it is on screen
 // instead of leaving a black panel.
 test('the gifs page paints its gif while it is the active page', async (t) => {
+  // The repository ships no background GIFs — they are gitignored personal
+  // content — so the test brings its own and removes it again.
+  const placed = path.join(backgroundDir, 'test-fixture.gif');
+  fs.mkdirSync(backgroundDir, { recursive: true });
+  fs.copyFileSync(fixtureGif, placed);
+  t.after(() => fs.rmSync(placed, { force: true }));
+
   const app = await bootApp({
     homeassistant: false,
     beforeStart: (handle) => {
