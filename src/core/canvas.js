@@ -15,6 +15,9 @@ const fonts = {
   16: 'PetMe1282Y.ttf',
   20: 'Boxy-Bold.ttf',
 };
+// Named fonts have no default size key; select them with the `font` option at
+// their native pixel size (Retro Pixel Thick: 16 px).
+const extraFonts = ['retro-pixel-thick.ttf'];
 
 const fontDir = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -24,7 +27,7 @@ const fontDir = path.join(
   'fonts',
 );
 
-for (const fontfile of Object.values(fonts)) {
+for (const fontfile of [...Object.values(fonts), ...extraFonts]) {
   registerFont(path.join(fontDir, fontfile), { family: fontfile });
 }
 
@@ -56,6 +59,50 @@ export function drawAsset(asset, x, y, frame, alpha = 1) {
     }
   }
   context.globalAlpha = 1;
+}
+
+const assetShadowCache = new WeakMap();
+
+function assetShadow(current, shadow) {
+  let shadows = assetShadowCache.get(current);
+  if (!shadows) {
+    shadows = new Map();
+    assetShadowCache.set(current, shadows);
+  }
+  if (shadows.has(shadow)) return shadows.get(shadow);
+  const shadowCanvas = createCanvas(current.width, current.height);
+  const shadowContext = shadowCanvas.getContext('2d');
+  if (current.imageData) {
+    shadowContext.putImageData(current.imageData, 0, 0);
+  } else {
+    shadowContext.drawImage(current, 0, 0);
+  }
+  shadowContext.globalCompositeOperation = 'source-in';
+  shadowContext.fillStyle = shadow;
+  shadowContext.fillRect(0, 0, current.width, current.height);
+  shadows.set(shadow, shadowCanvas);
+  return shadowCanvas;
+}
+
+// Draws the asset's silhouette one pixel lower under the asset, matching the
+// shadow offset and colour used by drawBox and renderText.
+export function drawAssetWithShadow(
+  asset,
+  x,
+  y,
+  frame = 0,
+  alpha = 1,
+  shadow = 'rgba(0,0,0,0.25)',
+) {
+  if (!asset) return;
+  const frames = Array.isArray(asset) ? asset : [asset];
+  const current = frames[(frame || 0) % frames.length];
+  if (!current) return;
+  const silhouette = assetShadow(current, shadow);
+  context.globalAlpha = alpha;
+  context.drawImage(silhouette, x, y + 1);
+  context.globalAlpha = 1;
+  drawAsset(asset, x, y, frame, alpha);
 }
 
 export function drawBox({
@@ -103,7 +150,10 @@ export function drawText({
   color = '#fff',
 }) {
   let family;
-  if (font === false || Object.values(fonts).indexOf(font) === -1) {
+  if (
+    font === false ||
+    (Object.values(fonts).indexOf(font) === -1 && extraFonts.indexOf(font) === -1)
+  ) {
     family = fonts[size]
       ? ' "' + fonts[size] + '"'
       : fonts[size / 2]

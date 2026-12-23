@@ -1,5 +1,13 @@
 import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
-import { resolution, drawBox, drawAsset, drawText, renderText, pager } from '#core/canvas.js';
+import {
+  resolution,
+  drawBox,
+  drawAssetWithShadow,
+  drawText,
+  renderText,
+  pager,
+} from '#core/canvas.js';
+import { drawNanofont, measureNanofont } from '#core/nanofont3x4.js';
 // Chart data readers, commented out with the charts.
 /*
 import { RAIN_THRESHOLD, readNowcast, timingLabel } from './rain.js';
@@ -13,17 +21,17 @@ const DISPLAY_SWAP_MS = 10 * 1000;
 // Number of forecast days shown along the bottom.
 const FORECAST_COUNT = 4;
 
-// Second row: lock on the left, fixed 0-100% bar (divider-colored track, green
-// charge fill), range number right-aligned. 39 px leaves room for a 3-digit
-// range without unit (e.g. 555) plus 2 px gaps around the 5 px lock.
-const CAR_LINE_Y = 12;
-const CAR_LINE_HEIGHT = 2;
-const CAR_TEXT_BASELINE = 15;
+// Bottom row: lock on the left, fixed 0-100% 3 px bar (divider-colored track,
+// green charge fill), range number right-aligned in the 3x4 nanofont. 41 px
+// leaves room for a 3-digit range without unit (e.g. 555) plus gaps around
+// the 5 px lock.
+const CAR_LINE_Y = 59;
+const CAR_LINE_HEIGHT = 3;
 const CAR_TEXT_RIGHT = 62;
 const CAR_BAR_X = 9;
-const CAR_LINE_WIDTH = 39;
+const CAR_LINE_WIDTH = 41;
 const CAR_LOCK_X = 2;
-const CAR_LOCK_Y = 10;
+const CAR_LOCK_Y = 57;
 const CAR_GREEN = '#00e436';
 const DIVIDER_COLOR = '#444';
 
@@ -98,6 +106,20 @@ function entityNumber(entity) {
   return Number.isFinite(value) ? value : null;
 }
 
+// Centered nanofont text; the degree sign (not in the 3x4 ASCII set) is drawn
+// as a single superscript pixel.
+function drawNanoCentered({ text, x, y, color }) {
+  const hasDegree = text.endsWith('°');
+  const body = hasDegree ? text.slice(0, -1) : text;
+  const bodyWidth = measureNanofont(body);
+  const totalWidth = bodyWidth + (hasDegree ? 2 : 0);
+  const startX = x - Math.round(totalWidth / 2);
+  drawNanofont({ text: body, x: startX, y, color });
+  if (hasDegree) {
+    drawBox({ x: startX + bodyWidth + 1, y, width: 1, height: 1, fillStyle: color });
+  }
+}
+
 // The two strip charts (12 h rain nowcast and 12 h temperature curve)
 // are switched off at the request of the household. The code is kept
 // verbatim: delete this marker pair to bring both views back (and the
@@ -107,7 +129,7 @@ function entityNumber(entity) {
 // branch sizes that width from the x coordinate — so a long single line breaks
 // into fragments. Header and label lines must never wrap, so measure them and
 // draw them left-aligned at the true centre.
-function drawCentredLine({ text, y, color, shadow = 'rgba(0,0,0,0.5)' }) {
+function drawCentredLine({ text, y, color, shadow = 'rgba(0,0,0,0.25)' }) {
   const width = Math.round(drawText({ mode: 'measure', text, size: 6 }).width);
   const x = Math.round((resolution.x - width) / 2);
   if (shadow) drawText({ text, x, y: y + 7, size: 6, color: shadow });
@@ -369,7 +391,7 @@ export default definePage(import.meta.url, {
       y: 0,
       width: resolution.x,
       height: resolution.y,
-      fillStyle: 'rgba(0,0,0,0.8)',
+      fillStyle: 'rgba(0,0,0,0.74)',
     });
 
     const date = new Date(entities[settings.date_entity]?.state);
@@ -424,19 +446,17 @@ export default definePage(import.meta.url, {
     if (moved) await store.set('stripAt', stripAt);
 
     const tempOutside = Math.round(entities[settings.temp_outside_entity]?.state);
-    const averageTempInside = entityNumber(entities[settings.temp_inside_entity]);
 
     renderText({
       text: weekday + ':' + day,
       x: 2,
       y: 2,
       align: 'left',
-      shadow: 'rgba(0,0,0,0.5)',
+      shadow: 'rgba(0,0,0,0.25)',
     });
 
     // The window entity is optional: a missing one just means no window icon.
-    // It stays centred between the two top texts; the snowflake/flame sits to
-    // its left again.
+    // It stays centred between the two top texts.
     const windowState = entities[settings.window_entity]?.state;
     const windowOpen = windowState == 'on';
     const windowAsset = windowOpen
@@ -446,15 +466,7 @@ export default definePage(import.meta.url, {
         : null;
     const windowX = Math.round((resolution.x - (windowAsset?.width ?? 0)) / 2);
     if (windowAsset) {
-      drawAsset(windowAsset, windowX, windowOpen ? 1 : 2);
-    }
-    if (averageTempInside !== null) {
-      const indicatorX = windowX - 5;
-      if (averageTempInside > tempOutside) {
-        drawAsset(assets['snowflake.png'], indicatorX, 5);
-      } else {
-        drawAsset(assets['fire.png'], indicatorX, 4);
-      }
+      drawAssetWithShadow(windowAsset, windowX, windowOpen ? 1 : 2);
     }
 
     const time = entities[settings.time_entity]?.state;
@@ -464,7 +476,7 @@ export default definePage(import.meta.url, {
       y: 2,
       align: 'right',
       size: 6,
-      shadow: 'rgba(0,0,0,0.5)',
+      shadow: 'rgba(0,0,0,0.25)',
     });
 
     // Car status on the second row: the lock on the left, the fixed 0-100% red
@@ -483,7 +495,7 @@ export default definePage(import.meta.url, {
             ? assets['lock-unknown.png']
             : null;
     if (lockAsset) {
-      drawAsset(lockAsset, CAR_LOCK_X, CAR_LOCK_Y);
+      drawAssetWithShadow(lockAsset, CAR_LOCK_X, CAR_LOCK_Y);
     }
 
     const hasCar = carCharge !== null || carRange !== null;
@@ -497,7 +509,7 @@ export default definePage(import.meta.url, {
       width: barWidth,
       height: CAR_LINE_HEIGHT,
       fillStyle: DIVIDER_COLOR,
-      shadow: 'rgba(0,0,0,0.5)',
+      shadow: 'rgba(0,0,0,0.25)',
     });
     if (carCharge !== null) {
       const charge = Math.max(0, Math.min(100, carCharge));
@@ -514,47 +526,92 @@ export default definePage(import.meta.url, {
           width: fillWidth,
           height: CAR_LINE_HEIGHT,
           fillStyle: CAR_GREEN,
-          shadow: 'rgba(0,0,0,0.5)',
+          shadow: 'rgba(0,0,0,0.25)',
         });
       }
     }
     if (carText) {
-      drawText({
+      drawNanofont({
         text: carText,
         x: CAR_TEXT_RIGHT,
-        y: CAR_TEXT_BASELINE + 1,
+        y: CAR_LINE_Y + 1,
+        color: 'rgba(0,0,0,0.25)',
         align: 'right',
-        size: 6,
-        color: 'rgba(0,0,0,0.5)',
       });
-      drawText({
+      drawNanofont({
         text: carText,
         x: CAR_TEXT_RIGHT,
-        y: CAR_TEXT_BASELINE,
-        align: 'right',
-        size: 6,
+        y: CAR_LINE_Y,
         color: '#fff',
+        align: 'right',
       });
     }
 
-    drawAsset(
+    drawBox({
+      x: 2,
+      y: 11,
+      width: resolution.x - 4,
+      height: 1,
+      fillStyle: DIVIDER_COLOR,
+      shadow: 'rgba(0,0,0,0.25)',
+    });
+
+    drawAssetWithShadow(
       conditionAsset({
         assets,
         condition: entities[settings.weather_entity]?.state,
         night: isNight({ entities, settings }),
       }),
       1,
-      11,
+      8,
     );
 
-    renderText({
-      text: tempOutside + '°',
-      x: resolution.x / 2 + 2,
-      y: 15,
-      align: 'center',
-      size: 16,
-      shadow: 'rgba(0,0,0,0.5)',
+    const tempText = String(tempOutside);
+    const tempFont = 'retro-pixel-thick.ttf';
+    const tempSize = 16;
+    const tempBaseline = 25;
+    const tempAdvance = Math.round(
+      drawText({ mode: 'measure', text: tempText, size: tempSize, font: tempFont }).width,
+    );
+    // Center the numbers together with the 4x4 degree ring.
+    const tempX = Math.round(
+      resolution.x / 2 + 2 - (tempAdvance + 4) / 2,
+    );
+    drawText({
+      text: tempText,
+      x: tempX,
+      y: tempBaseline + 1,
+      size: tempSize,
+      font: tempFont,
+      color: 'rgba(0,0,0,0.25)',
     });
+    drawText({
+      text: tempText,
+      x: tempX,
+      y: tempBaseline,
+      size: tempSize,
+      font: tempFont,
+      color: '#fff',
+    });
+    // Custom 4x4 degree ring: Thick's own degree glyph is too heavy and its
+    // outline rasterises badly with antialiasing off.
+    const degreeX = tempX + tempAdvance + 1;
+    const degreeY = tempBaseline - 10;
+    const degreePixels = ['.##.', '#..#', '#..#', '.##.'];
+    for (let row = 0; row < degreePixels.length; row++) {
+      for (let col = 0; col < degreePixels[row].length; col++) {
+        if (degreePixels[row][col] === '#') {
+          drawBox({
+            x: degreeX + col,
+            y: degreeY + row,
+            width: 1,
+            height: 1,
+            fillStyle: '#fff',
+            shadow: 'rgba(0,0,0,0.25)',
+          });
+        }
+      }
+    }
 
     const humidity = Math.round(entities[settings.humidity_outside_entity]?.state);
     const forecast_list =
@@ -564,48 +621,49 @@ export default definePage(import.meta.url, {
       renderText({
         text: humidity,
         x: resolution.x - 9,
-        y: 17,
+        y: 14,
         align: 'center',
         size: 6,
         color: '#999',
-        shadow: 'rgba(0,0,0,0.5)',
+        shadow: 'rgba(0,0,0,0.25)',
       });
       renderText({
         text: '%',
         x: resolution.x - 9,
-        y: 24,
+        y: 20,
         align: 'center',
         size: 6,
         color: '#999',
-        shadow: 'rgba(0,0,0,0.5)',
+        shadow: 'rgba(0,0,0,0.25)',
       });
     } else {
       renderText({
         text: String(Math.round(forecast_list[0]?.temperature)) + '°',
         x: resolution.x - 9,
-        y: 17,
+        y: 14,
         align: 'center',
         size: 6,
         color: '#bbb',
-        shadow: 'rgba(0,0,0,0.5)',
+        shadow: 'rgba(0,0,0,0.25)',
       });
       renderText({
         text: String(Math.round(forecast_list[0]?.templow)) + '°',
         x: resolution.x - 9,
-        y: 24,
+        y: 20,
         align: 'center',
         size: 6,
         color: '#999',
-        shadow: 'rgba(0,0,0,0.5)',
+        shadow: 'rgba(0,0,0,0.25)',
       });
     }
 
     drawBox({
       x: 2,
-      y: 34,
+      y: 29,
       width: resolution.x - 4,
       height: 1,
       fillStyle: DIVIDER_COLOR,
+      shadow: 'rgba(0,0,0,0.25)',
     });
 
     if (stripView === VIEW_DAYS) {
@@ -615,13 +673,13 @@ export default definePage(import.meta.url, {
           const forecastWeekday = forecast_date.toLocaleDateString('de-DE', {
             weekday: 'short',
           });
-          drawAsset(
+          drawAssetWithShadow(
             assets[forecast_list[f].condition + '-mini.png'],
             Math.round(
               (resolution.x / FORECAST_COUNT) * f -
                 resolution.x / (FORECAST_COUNT * 2),
             ) - 8,
-            34,
+            29,
           );
           renderText({
             text: String(Math.round(forecast_list[f].temperature)) + '°',
@@ -629,27 +687,22 @@ export default definePage(import.meta.url, {
               (resolution.x / FORECAST_COUNT) * f -
                 resolution.x / (FORECAST_COUNT * 2),
             ),
-            y: 49,
+            y: 43,
             align: 'center',
             size: 6,
             color: '#bbb',
-            shadow: 'rgba(0,0,0,0.5)',
+            shadow: 'rgba(0,0,0,0.25)',
           });
-          renderText({
-            text:
-              (pager(display, 2) == 0) == 0
-                ? forecastWeekday
-                : String(Math.round(forecast_list[f].templow)) + '°',
-            x: Math.round(
-              (resolution.x / FORECAST_COUNT) * f -
-                resolution.x / (FORECAST_COUNT * 2),
-            ),
-            y: 56,
-            align: 'center',
-            size: 6,
-            color: '#999',
-            shadow: 'rgba(0,0,0,0.5)',
-          });
+          const bottomX = Math.round(
+            (resolution.x / FORECAST_COUNT) * f -
+              resolution.x / (FORECAST_COUNT * 2),
+          );
+          const bottomText =
+            (pager(display, 2) == 0) == 0
+              ? forecastWeekday
+              : String(Math.round(forecast_list[f].templow)) + '°';
+          drawNanoCentered({ text: bottomText, x: bottomX, y: 52, color: 'rgba(0,0,0,0.25)' });
+          drawNanoCentered({ text: bottomText, x: bottomX, y: 51, color: '#999' });
         }
       }
     }
