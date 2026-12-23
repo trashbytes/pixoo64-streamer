@@ -391,7 +391,7 @@ export default definePage(import.meta.url, {
       y: 0,
       width: resolution.x,
       height: resolution.y,
-      fillStyle: 'rgba(0,0,0,0.74)',
+      fillStyle: 'rgba(0,0,0,0.8)',
     });
 
     const date = new Date(entities[settings.date_entity]?.state);
