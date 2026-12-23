@@ -10,10 +10,11 @@ settings:
   forecast_entity: sensor.home_forecast
   temp_outside_entity: sensor.outside_temperature
   humidity_outside_entity: sensor.outside_humidity
+  temp_inside_entity: sensor.durchschnittstemperatur_eg
   window_entity: binary_sensor.fenster_oder_tur_offen
-  # Car status: the top bar is a fixed 0-100% track (red) filled green by the
-  # charge; a white tick marks the charge target. The remaining range is shown
-  # right-aligned beside it. The lock sprite sits next to the window icon.
+  # Car status: the second row has the lock on the left, a fixed 0-100% bar
+  # (red track, green charge fill, white target tick), and the range number
+  # right-aligned.
   car_battery_entity: sensor.car_battery_level
   car_range_entity: sensor.car_range
   car_lock_entity: binary_sensor.car_doors_locked

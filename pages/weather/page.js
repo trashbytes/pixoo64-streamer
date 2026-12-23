@@ -19,9 +19,13 @@ const CAR_LINE_Y = 12;
 const CAR_LINE_HEIGHT = 2;
 const CAR_TEXT_BASELINE = 15;
 const CAR_TEXT_RIGHT = 62;
-// Fixed so the bar has the same length for short and long values; 42 px
-// leaves room for a 3-digit range with the k suffix (e.g. 555k) plus a 2 px gap.
-const CAR_LINE_WIDTH = 42;
+// Second row: lock on the left, then the fixed 0-100% bar, then the range
+// number right-aligned. 39 px leaves room for a 3-digit range without unit
+// (e.g. 555) plus 2 px gaps around the 5 px lock.
+const CAR_BAR_X = 9;
+const CAR_LINE_WIDTH = 39;
+const CAR_LOCK_X = 2;
+const CAR_LOCK_Y = 10;
 const CAR_GREEN = '#00e436';
 const CAR_RED = '#ff004d';
 
@@ -306,6 +310,7 @@ export default definePage(import.meta.url, {
     forecast_entity: 'sensor.home_forecast',
     temp_outside_entity: 'sensor.outside_temperature',
     humidity_outside_entity: 'sensor.outside_humidity',
+    temp_inside_entity: 'sensor.durchschnittstemperatur_eg',
     window_entity: 'binary_sensor.fenster_oder_tur_offen',
     sun_entity: 'sun.sun',
     car_battery_entity: 'sensor.car_battery_level',
@@ -422,6 +427,7 @@ export default definePage(import.meta.url, {
     if (moved) await store.set('stripAt', stripAt);
 
     const tempOutside = Math.round(entities[settings.temp_outside_entity]?.state);
+    const averageTempInside = entityNumber(entities[settings.temp_inside_entity]);
 
     renderText({
       text: weekday + ':' + day,
@@ -432,8 +438,8 @@ export default definePage(import.meta.url, {
     });
 
     // The window entity is optional: a missing one just means no window icon.
-    // Window and lock are one centred group between the two top texts, with a
-    // 1 px gap; the lock itself is a compact 5x6 sprite with three states.
+    // It stays centred between the two top texts; the snowflake/flame sits to
+    // its left again.
     const windowState = entities[settings.window_entity]?.state;
     const windowOpen = windowState == 'on';
     const windowAsset = windowOpen
@@ -441,29 +447,17 @@ export default definePage(import.meta.url, {
       : windowState !== undefined && windowState !== null && windowState !== ''
         ? assets['window-closed.png']
         : null;
-
-    const lockState = entities[settings.car_lock_entity]?.state;
-    const lockAsset =
-      lockState == 'on'
-        ? assets['lock-closed.png']
-        : lockState == 'off'
-          ? assets['lock-open.png']
-          : lockState !== undefined && lockState !== null && lockState !== ''
-            ? assets['lock-unknown.png']
-            : null;
-
-    const windowWidth = windowAsset?.width ?? 0;
-    const lockWidth = lockAsset?.width ?? 0;
-    const groupWidth =
-      (windowWidth ? windowWidth : 0) +
-      (windowWidth && lockWidth ? 1 : 0) +
-      (lockWidth ? lockWidth : 0);
-    const groupX = Math.round((resolution.x - groupWidth) / 2);
+    const windowX = Math.round((resolution.x - (windowAsset?.width ?? 0)) / 2);
     if (windowAsset) {
-      drawAsset(windowAsset, groupX, windowOpen ? 1 : 2);
+      drawAsset(windowAsset, windowX, windowOpen ? 1 : 2);
     }
-    if (lockAsset) {
-      drawAsset(lockAsset, groupX + (windowAsset ? windowWidth + 1 : 0), 3);
+    if (averageTempInside !== null) {
+      const indicatorX = windowX - 5;
+      if (averageTempInside > tempOutside) {
+        drawAsset(assets['snowflake.png'], indicatorX, 5);
+      } else {
+        drawAsset(assets['fire.png'], indicatorX, 4);
+      }
     }
 
     const time = entities[settings.time_entity]?.state;
@@ -476,19 +470,33 @@ export default definePage(import.meta.url, {
       shadow: 'rgba(0,0,0,0.5)',
     });
 
-    // Car status on the top divider: a fixed 0-100% red track filled green by
-    // the actual charge, with only the remaining range ("241k") beside it.
+    // Car status on the second row: the lock on the left, the fixed 0-100% red
+    // track filled green by the actual charge with a white target tick, and the
+    // remaining range number ("241") right-aligned.
     const carCharge = entityNumber(entities[settings.car_battery_entity]);
     const carRange = entityNumber(entities[settings.car_range_entity]);
     const carTarget = entityNumber(entities[settings.car_charge_target_entity]);
 
+    const lockState = entities[settings.car_lock_entity]?.state;
+    const lockAsset =
+      lockState == 'on'
+        ? assets['lock-closed.png']
+        : lockState == 'off'
+          ? assets['lock-open.png']
+          : lockState !== undefined && lockState !== null && lockState !== ''
+            ? assets['lock-unknown.png']
+            : null;
+    if (lockAsset) {
+      drawAsset(lockAsset, CAR_LOCK_X, CAR_LOCK_Y);
+    }
+
     const hasCar = carCharge !== null || carRange !== null;
-    const carText = carRange === null ? null : `${Math.round(carRange)}k`;
-    const barWidth = hasCar ? CAR_LINE_WIDTH : resolution.x - 4;
+    const carText = carRange === null ? null : String(Math.round(carRange));
+    const barWidth = hasCar ? CAR_LINE_WIDTH : resolution.x - CAR_BAR_X - 2;
     // Full bar = 100 %: the red track stays visible, the green fill shows the
     // actual charge from the left.
     drawBox({
-      x: 2,
+      x: CAR_BAR_X,
       y: CAR_LINE_Y,
       width: barWidth,
       height: CAR_LINE_HEIGHT,
@@ -505,7 +513,7 @@ export default definePage(import.meta.url, {
             : Math.min(barWidth - 1, Math.max(1, Math.round((barWidth * charge) / 100)));
       if (fillWidth > 0) {
         drawBox({
-          x: 2,
+          x: CAR_BAR_X,
           y: CAR_LINE_Y,
           width: fillWidth,
           height: CAR_LINE_HEIGHT,
@@ -517,8 +525,8 @@ export default definePage(import.meta.url, {
     if (carTarget !== null && hasCar) {
       const target = Math.max(0, Math.min(100, carTarget));
       const markerX = Math.min(
-        2 + barWidth - 1,
-        Math.max(2, 2 + Math.round((barWidth * target) / 100) - 1),
+        CAR_BAR_X + barWidth - 1,
+        Math.max(CAR_BAR_X, CAR_BAR_X + Math.round((barWidth * target) / 100) - 1),
       );
       drawBox({
         x: markerX,
