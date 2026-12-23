@@ -25,6 +25,12 @@ above, and forbids selling or modifying them.
 (<https://creativecommons.org/licenses/by/3.0/>). Its copyright and license
 strings are embedded in the font file.
 
+The 3x4 bitmap glyph data in `src/core/nanofont3x4.js` comes from
+[Michaelangel007/nanofont3x4](https://github.com/Michaelangel007/nanofont3x4)
+(commit `dbd373a`). Its glyph data is published as free/copyleft and its source
+code as CC0 1.0; the upstream license text is next to the fonts in
+`nanofont3x4-LICENSE.txt`.
+
 ## Background GIFs (`pages/gifs/assets/backgrounds/`)
 
 The nine GIFs come from Divoom's online gallery. The original authors are not

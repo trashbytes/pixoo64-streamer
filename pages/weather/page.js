@@ -1,5 +1,6 @@
 import { definePage, noDataReason, drawNoData } from '#pages/page-kit.js';
 import { resolution, drawBox, drawAsset, drawText, renderText, pager } from '#core/canvas.js';
+import { drawNanofont } from '#core/nanofont3x4.js';
 // Chart data readers, commented out with the charts.
 /*
 import { RAIN_THRESHOLD, readNowcast, timingLabel } from './rain.js';
@@ -17,8 +18,10 @@ const FORECAST_COUNT = 4;
 // colour and the value sits right-aligned, vertically centred on the line.
 const CAR_LINE_Y = 12;
 const CAR_LINE_HEIGHT = 2;
-const CAR_TEXT_BASELINE = 15;
-const CAR_TEXT_RIGHT = 62;
+// The range number uses the 3x4 bitmap font: 3 px glyphs with a 1 px gap, so
+// the right anchor is the ink edge plus one.
+const CAR_TEXT_TOP = 11;
+const CAR_TEXT_RIGHT = 61;
 // Second row: lock on the left, then the fixed 0-100% bar, then the range
 // number right-aligned. 39 px leaves room for a 3-digit range without unit
 // (e.g. 555) plus 2 px gaps around the 5 px lock.
@@ -537,20 +540,18 @@ export default definePage(import.meta.url, {
       });
     }
     if (carText) {
-      drawText({
+      drawNanofont({
         text: carText,
         x: CAR_TEXT_RIGHT,
-        y: CAR_TEXT_BASELINE + 1,
+        y: CAR_TEXT_TOP + 1,
         align: 'right',
-        size: 6,
         color: 'rgba(0,0,0,0.5)',
       });
-      drawText({
+      drawNanofont({
         text: carText,
         x: CAR_TEXT_RIGHT,
-        y: CAR_TEXT_BASELINE,
+        y: CAR_TEXT_TOP,
         align: 'right',
-        size: 6,
         color: '#fff',
       });
     }
