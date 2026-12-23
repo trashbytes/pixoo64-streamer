@@ -13,6 +13,18 @@ const DISPLAY_SWAP_MS = 10 * 1000;
 // Number of forecast days shown along the bottom.
 const FORECAST_COUNT = 4;
 
+// The car status uses the top divider: the line carries the battery state
+// colour and the value sits right-aligned, vertically centred on the line.
+const CAR_LINE_Y = 12;
+const CAR_LINE_HEIGHT = 2;
+const CAR_TEXT_BASELINE = 15;
+const CAR_TEXT_RIGHT = 62;
+// Fixed so the bar has the same length for short and long values; 42 px
+// leaves room for a 3-digit range with the k suffix (e.g. 555k) plus a 2 px gap.
+const CAR_LINE_WIDTH = 42;
+const CAR_GREEN = '#00e436';
+const CAR_RED = '#ff004d';
+
 // The condition arrives from the integration's hourly report, so its day/night
 // phase lags the real sun: at dusk "sunny" is still current and at dawn
 // "clear-night" still says night. The big icon therefore follows the sun's
@@ -72,6 +84,16 @@ const TEMP_LEGEND_BASELINE = 63;
 function seconds(value, fallback) {
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : fallback;
+}
+
+// Entity states are strings and a missing or unavailable one must not turn
+// into 0 (Number('') is 0), so unreadable values come back as null.
+function entityNumber(entity) {
+  const state = entity?.state;
+  if (state === undefined || state === null || state === '') return null;
+  if (state === 'unknown' || state === 'unavailable') return null;
+  const value = Number(state);
+  return Number.isFinite(value) ? value : null;
 }
 
 // The two strip charts (12 h rain nowcast and 12 h temperature curve)
@@ -284,9 +306,11 @@ export default definePage(import.meta.url, {
     forecast_entity: 'sensor.home_forecast',
     temp_outside_entity: 'sensor.outside_temperature',
     humidity_outside_entity: 'sensor.outside_humidity',
-    temp_inside_entity: 'sensor.durchschnittstemperatur_eg',
     window_entity: 'binary_sensor.fenster_oder_tur_offen',
     sun_entity: 'sun.sun',
+    car_battery_entity: 'sensor.car_battery_level',
+    car_range_entity: 'sensor.car_range',
+    car_lock_entity: 'binary_sensor.car_doors_locked',
     radar_entity: 'sensor.home_radar_precipitation_now',
     temp_forecast_entity: 'sensor.home_temperature',
     timezone: 'Europe/Berlin',
@@ -396,7 +420,6 @@ export default definePage(import.meta.url, {
     // Nothing here may write the state file per frame.
     if (moved) await store.set('stripAt', stripAt);
 
-    const averageTempInside = Math.round(entities[settings.temp_inside_entity]?.state);
     const tempOutside = Math.round(entities[settings.temp_outside_entity]?.state);
 
     renderText({
@@ -408,17 +431,38 @@ export default definePage(import.meta.url, {
     });
 
     // The window entity is optional: a missing one just means no window icon.
+    // Window and lock are one centred group between the two top texts, with a
+    // 1 px gap; the lock itself is a compact 5x6 sprite with three states.
     const windowState = entities[settings.window_entity]?.state;
-    if (windowState == 'on') {
-      drawAsset(assets['window-open.png'], resolution.x / 2 - 2, 1);
-    } else if (windowState !== undefined && windowState !== null && windowState !== '') {
-      drawAsset(assets['window-closed.png'], resolution.x / 2 - 2, 2);
-    }
+    const windowOpen = windowState == 'on';
+    const windowAsset = windowOpen
+      ? assets['window-open.png']
+      : windowState !== undefined && windowState !== null && windowState !== ''
+        ? assets['window-closed.png']
+        : null;
 
-    if (averageTempInside > tempOutside) {
-      drawAsset(assets['snowflake.png'], resolution.x / 2 - 6, 5);
-    } else {
-      drawAsset(assets['fire.png'], resolution.x / 2 - 6, 4);
+    const lockState = entities[settings.car_lock_entity]?.state;
+    const lockAsset =
+      lockState == 'on'
+        ? assets['lock-closed.png']
+        : lockState == 'off'
+          ? assets['lock-open.png']
+          : lockState !== undefined && lockState !== null && lockState !== ''
+            ? assets['lock-unknown.png']
+            : null;
+
+    const windowWidth = windowAsset?.width ?? 0;
+    const lockWidth = lockAsset?.width ?? 0;
+    const groupWidth =
+      (windowWidth ? windowWidth : 0) +
+      (windowWidth && lockWidth ? 1 : 0) +
+      (lockWidth ? lockWidth : 0);
+    const groupX = Math.round((resolution.x - groupWidth) / 2);
+    if (windowAsset) {
+      drawAsset(windowAsset, groupX, windowOpen ? 1 : 2);
+    }
+    if (lockAsset) {
+      drawAsset(lockAsset, groupX + (windowAsset ? windowWidth + 1 : 0), 3);
     }
 
     const time = entities[settings.time_entity]?.state;
@@ -431,13 +475,61 @@ export default definePage(import.meta.url, {
       shadow: 'rgba(0,0,0,0.5)',
     });
 
+    // Car status on the top divider: a fixed 0-100% red track filled green by
+    // the actual charge, with only the remaining range ("241k") beside it.
+    const carCharge = entityNumber(entities[settings.car_battery_entity]);
+    const carRange = entityNumber(entities[settings.car_range_entity]);
+
+    const carText = carRange === null ? null : `${Math.round(carRange)}k`;
+    const barWidth =
+      carCharge !== null || carRange !== null ? CAR_LINE_WIDTH : resolution.x - 4;
+    // Full bar = 100 %: the red track stays visible, the green fill shows the
+    // actual charge from the left.
     drawBox({
       x: 2,
-      y: 10,
-      width: resolution.x - 4,
-      height: 1,
-      fillStyle: '#444',
+      y: CAR_LINE_Y,
+      width: barWidth,
+      height: CAR_LINE_HEIGHT,
+      fillStyle: carCharge === null ? '#444' : CAR_RED,
+      shadow: 'rgba(0,0,0,0.5)',
     });
+    if (carCharge !== null) {
+      const charge = Math.max(0, Math.min(100, carCharge));
+      const fillWidth =
+        charge === 0
+          ? 0
+          : charge >= 100
+            ? barWidth
+            : Math.min(barWidth - 1, Math.max(1, Math.round((barWidth * charge) / 100)));
+      if (fillWidth > 0) {
+        drawBox({
+          x: 2,
+          y: CAR_LINE_Y,
+          width: fillWidth,
+          height: CAR_LINE_HEIGHT,
+          fillStyle: CAR_GREEN,
+          shadow: 'rgba(0,0,0,0.5)',
+        });
+      }
+    }
+    if (carText) {
+      drawText({
+        text: carText,
+        x: CAR_TEXT_RIGHT,
+        y: CAR_TEXT_BASELINE + 1,
+        align: 'right',
+        size: 6,
+        color: 'rgba(0,0,0,0.5)',
+      });
+      drawText({
+        text: carText,
+        x: CAR_TEXT_RIGHT,
+        y: CAR_TEXT_BASELINE,
+        align: 'right',
+        size: 6,
+        color: '#fff',
+      });
+    }
 
     drawAsset(
       conditionAsset({
@@ -446,13 +538,13 @@ export default definePage(import.meta.url, {
         night: isNight({ entities, settings }),
       }),
       1,
-      8,
+      11,
     );
 
     renderText({
       text: tempOutside + '°',
       x: resolution.x / 2 + 2,
-      y: 12,
+      y: 15,
       align: 'center',
       size: 16,
       shadow: 'rgba(0,0,0,0.5)',
@@ -466,7 +558,7 @@ export default definePage(import.meta.url, {
       renderText({
         text: humidity,
         x: resolution.x - 9,
-        y: 14,
+        y: 17,
         align: 'center',
         size: 6,
         color: '#999',
@@ -475,7 +567,7 @@ export default definePage(import.meta.url, {
       renderText({
         text: '%',
         x: resolution.x - 9,
-        y: 21,
+        y: 24,
         align: 'center',
         size: 6,
         color: '#999',
@@ -485,7 +577,7 @@ export default definePage(import.meta.url, {
       renderText({
         text: String(Math.round(forecast_list[0]?.temperature)) + '°',
         x: resolution.x - 9,
-        y: 14,
+        y: 17,
         align: 'center',
         size: 6,
         color: '#bbb',
@@ -494,7 +586,7 @@ export default definePage(import.meta.url, {
       renderText({
         text: String(Math.round(forecast_list[0]?.templow)) + '°',
         x: resolution.x - 9,
-        y: 21,
+        y: 24,
         align: 'center',
         size: 6,
         color: '#999',
@@ -504,7 +596,7 @@ export default definePage(import.meta.url, {
 
     drawBox({
       x: 2,
-      y: 31,
+      y: 34,
       width: resolution.x - 4,
       height: 1,
       fillStyle: '#444',
@@ -523,7 +615,7 @@ export default definePage(import.meta.url, {
               (resolution.x / FORECAST_COUNT) * f -
                 resolution.x / (FORECAST_COUNT * 2),
             ) - 8,
-            32,
+            34,
           );
           renderText({
             text: String(Math.round(forecast_list[f].temperature)) + '°',
@@ -531,7 +623,7 @@ export default definePage(import.meta.url, {
               (resolution.x / FORECAST_COUNT) * f -
                 resolution.x / (FORECAST_COUNT * 2),
             ),
-            y: 48,
+            y: 49,
             align: 'center',
             size: 6,
             color: '#bbb',
@@ -546,7 +638,7 @@ export default definePage(import.meta.url, {
               (resolution.x / FORECAST_COUNT) * f -
                 resolution.x / (FORECAST_COUNT * 2),
             ),
-            y: 55,
+            y: 56,
             align: 'center',
             size: 6,
             color: '#999',

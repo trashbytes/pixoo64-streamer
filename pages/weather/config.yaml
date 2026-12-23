@@ -10,8 +10,13 @@ settings:
   forecast_entity: sensor.home_forecast
   temp_outside_entity: sensor.outside_temperature
   humidity_outside_entity: sensor.outside_humidity
-  temp_inside_entity: sensor.durchschnittstemperatur_eg
   window_entity: binary_sensor.fenster_oder_tur_offen
+  # Car status: the top bar is a fixed 0-100% track (red) filled green by the
+  # charge; the remaining range is shown right-aligned beside it. The lock
+  # sprite sits next to the window icon.
+  car_battery_entity: sensor.car_battery_level
+  car_range_entity: sensor.car_range
+  car_lock_entity: binary_sensor.car_doors_locked
   # Decides sun or moon for the big weather icon (see page.js).
   sun_entity: sun.sun
   # The two chart views of this page are switched off (see page.js), so these
