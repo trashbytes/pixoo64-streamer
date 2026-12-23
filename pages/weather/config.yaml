@@ -13,12 +13,10 @@ settings:
   temp_inside_entity: sensor.durchschnittstemperatur_eg
   window_entity: binary_sensor.fenster_oder_tur_offen
   # Car status: the second row has the lock on the left, a fixed 0-100% bar
-  # (red track, green charge fill, white target tick), and the range number
-  # right-aligned.
+  # (neutral track with green charge fill), and the range number right-aligned.
   car_battery_entity: sensor.car_battery_level
   car_range_entity: sensor.car_range
   car_lock_entity: binary_sensor.car_doors_locked
-  car_charge_target_entity: sensor.car_charge_target
   # Decides sun or moon for the big weather icon (see page.js).
   sun_entity: sun.sun
   # The two chart views of this page are switched off (see page.js), so these

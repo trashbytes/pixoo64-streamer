@@ -13,21 +13,19 @@ const DISPLAY_SWAP_MS = 10 * 1000;
 // Number of forecast days shown along the bottom.
 const FORECAST_COUNT = 4;
 
-// The car status uses the top divider: the line carries the battery state
-// colour and the value sits right-aligned, vertically centred on the line.
+// Second row: lock on the left, fixed 0-100% bar (divider-colored track, green
+// charge fill), range number right-aligned. 39 px leaves room for a 3-digit
+// range without unit (e.g. 555) plus 2 px gaps around the 5 px lock.
 const CAR_LINE_Y = 12;
 const CAR_LINE_HEIGHT = 2;
 const CAR_TEXT_BASELINE = 15;
 const CAR_TEXT_RIGHT = 62;
-// Second row: lock on the left, then the fixed 0-100% bar, then the range
-// number right-aligned. 39 px leaves room for a 3-digit range without unit
-// (e.g. 555) plus 2 px gaps around the 5 px lock.
 const CAR_BAR_X = 9;
 const CAR_LINE_WIDTH = 39;
 const CAR_LOCK_X = 2;
 const CAR_LOCK_Y = 10;
 const CAR_GREEN = '#00e436';
-const CAR_RED = '#ff004d';
+const DIVIDER_COLOR = '#444';
 
 // The condition arrives from the integration's hourly report, so its day/night
 // phase lags the real sun: at dusk "sunny" is still current and at dawn
@@ -316,7 +314,6 @@ export default definePage(import.meta.url, {
     car_battery_entity: 'sensor.car_battery_level',
     car_range_entity: 'sensor.car_range',
     car_lock_entity: 'binary_sensor.car_doors_locked',
-    car_charge_target_entity: 'sensor.car_charge_target',
     radar_entity: 'sensor.home_radar_precipitation_now',
     temp_forecast_entity: 'sensor.home_temperature',
     timezone: 'Europe/Berlin',
@@ -475,7 +472,6 @@ export default definePage(import.meta.url, {
     // remaining range number ("241") right-aligned.
     const carCharge = entityNumber(entities[settings.car_battery_entity]);
     const carRange = entityNumber(entities[settings.car_range_entity]);
-    const carTarget = entityNumber(entities[settings.car_charge_target_entity]);
 
     const lockState = entities[settings.car_lock_entity]?.state;
     const lockAsset =
@@ -493,14 +489,14 @@ export default definePage(import.meta.url, {
     const hasCar = carCharge !== null || carRange !== null;
     const carText = carRange === null ? null : String(Math.round(carRange));
     const barWidth = hasCar ? CAR_LINE_WIDTH : resolution.x - CAR_BAR_X - 2;
-    // Full bar = 100 %: the red track stays visible, the green fill shows the
-    // actual charge from the left.
+    // Full bar = 100 %: the divider-colored track stays visible, the green fill
+    // shows the actual charge from the left.
     drawBox({
       x: CAR_BAR_X,
       y: CAR_LINE_Y,
       width: barWidth,
       height: CAR_LINE_HEIGHT,
-      fillStyle: carCharge === null ? '#444' : CAR_RED,
+      fillStyle: DIVIDER_COLOR,
       shadow: 'rgba(0,0,0,0.5)',
     });
     if (carCharge !== null) {
@@ -521,20 +517,6 @@ export default definePage(import.meta.url, {
           shadow: 'rgba(0,0,0,0.5)',
         });
       }
-    }
-    if (carTarget !== null && hasCar) {
-      const target = Math.max(0, Math.min(100, carTarget));
-      const markerX = Math.min(
-        CAR_BAR_X + barWidth - 1,
-        Math.max(CAR_BAR_X, CAR_BAR_X + Math.round((barWidth * target) / 100) - 1),
-      );
-      drawBox({
-        x: markerX,
-        y: CAR_LINE_Y - 1,
-        width: 1,
-        height: CAR_LINE_HEIGHT + 2,
-        fillStyle: '#fff',
-      });
     }
     if (carText) {
       drawText({
@@ -623,7 +605,7 @@ export default definePage(import.meta.url, {
       y: 34,
       width: resolution.x - 4,
       height: 1,
-      fillStyle: '#444',
+      fillStyle: DIVIDER_COLOR,
     });
 
     if (stripView === VIEW_DAYS) {
