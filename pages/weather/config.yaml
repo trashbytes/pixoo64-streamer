@@ -12,11 +12,12 @@ settings:
   humidity_outside_entity: sensor.outside_humidity
   window_entity: binary_sensor.fenster_oder_tur_offen
   # Car status: the top bar is a fixed 0-100% track (red) filled green by the
-  # charge; the remaining range is shown right-aligned beside it. The lock
-  # sprite sits next to the window icon.
+  # charge; a white tick marks the charge target. The remaining range is shown
+  # right-aligned beside it. The lock sprite sits next to the window icon.
   car_battery_entity: sensor.car_battery_level
   car_range_entity: sensor.car_range
   car_lock_entity: binary_sensor.car_doors_locked
+  car_charge_target_entity: sensor.car_charge_target
   # Decides sun or moon for the big weather icon (see page.js).
   sun_entity: sun.sun
   # The two chart views of this page are switched off (see page.js), so these

@@ -311,6 +311,7 @@ export default definePage(import.meta.url, {
     car_battery_entity: 'sensor.car_battery_level',
     car_range_entity: 'sensor.car_range',
     car_lock_entity: 'binary_sensor.car_doors_locked',
+    car_charge_target_entity: 'sensor.car_charge_target',
     radar_entity: 'sensor.home_radar_precipitation_now',
     temp_forecast_entity: 'sensor.home_temperature',
     timezone: 'Europe/Berlin',
@@ -479,10 +480,11 @@ export default definePage(import.meta.url, {
     // the actual charge, with only the remaining range ("241k") beside it.
     const carCharge = entityNumber(entities[settings.car_battery_entity]);
     const carRange = entityNumber(entities[settings.car_range_entity]);
+    const carTarget = entityNumber(entities[settings.car_charge_target_entity]);
 
+    const hasCar = carCharge !== null || carRange !== null;
     const carText = carRange === null ? null : `${Math.round(carRange)}k`;
-    const barWidth =
-      carCharge !== null || carRange !== null ? CAR_LINE_WIDTH : resolution.x - 4;
+    const barWidth = hasCar ? CAR_LINE_WIDTH : resolution.x - 4;
     // Full bar = 100 %: the red track stays visible, the green fill shows the
     // actual charge from the left.
     drawBox({
@@ -511,6 +513,20 @@ export default definePage(import.meta.url, {
           shadow: 'rgba(0,0,0,0.5)',
         });
       }
+    }
+    if (carTarget !== null && hasCar) {
+      const target = Math.max(0, Math.min(100, carTarget));
+      const markerX = Math.min(
+        2 + barWidth - 1,
+        Math.max(2, 2 + Math.round((barWidth * target) / 100) - 1),
+      );
+      drawBox({
+        x: markerX,
+        y: CAR_LINE_Y - 1,
+        width: 1,
+        height: CAR_LINE_HEIGHT + 2,
+        fillStyle: '#fff',
+      });
     }
     if (carText) {
       drawText({
