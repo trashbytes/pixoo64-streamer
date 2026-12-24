@@ -579,7 +579,7 @@ export default definePage(import.meta.url, {
     drawText({
       text: tempText,
       x: tempX,
-      y: tempBaseline + 1,
+      y: tempBaseline + 2,
       size: tempSize,
       font: tempFont,
       color: 'rgba(0,0,0,0.25)',
@@ -588,6 +588,15 @@ export default definePage(import.meta.url, {
       text: tempText,
       x: tempX,
       y: tempBaseline,
+      size: tempSize,
+      font: tempFont,
+      color: '#fff',
+    });
+    // Faux bold for the temperature digits only: a second white pass 1 px lower.
+    drawText({
+      text: tempText,
+      x: tempX,
+      y: tempBaseline + 1,
       size: tempSize,
       font: tempFont,
       color: '#fff',
