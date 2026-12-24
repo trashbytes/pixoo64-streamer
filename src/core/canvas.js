@@ -16,8 +16,8 @@ const fonts = {
   20: 'Boxy-Bold.ttf',
 };
 // Named fonts have no default size key; select them with the `font` option at
-// their native pixel size (Retro Pixel Thick: 16 px).
-const extraFonts = ['retro-pixel-thick.ttf'];
+// their native pixel size (Retro Pixel Thick and Sergamon: 16 px).
+const extraFonts = ['retro-pixel-thick.ttf', 'Sergamon.ttf'];
 
 const fontDir = path.join(
   path.dirname(fileURLToPath(import.meta.url)),

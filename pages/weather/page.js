@@ -567,16 +567,15 @@ export default definePage(import.meta.url, {
     );
 
     const tempText = String(tempOutside);
-    const tempFont = 'retro-pixel-thick.ttf';
+    const tempFont = 'Sergamon.ttf';
     const tempSize = 16;
     const tempBaseline = 25;
     const tempAdvance = Math.round(
       drawText({ mode: 'measure', text: tempText, size: tempSize, font: tempFont }).width,
     );
-    // Center the numbers together with the 4x4 degree ring.
-    const tempX = Math.round(
-      resolution.x / 2 + 2 - (tempAdvance + 4) / 2,
-    );
+    // Keep the digits where the centred string placed them; leave the degree
+    // cell out and draw a 5x4 ring 1 px narrower and 1 px to the left.
+    const tempX = 36 - Math.round((tempAdvance + 8) / 2);
     drawText({
       text: tempText,
       x: tempX,
@@ -593,11 +592,9 @@ export default definePage(import.meta.url, {
       font: tempFont,
       color: '#fff',
     });
-    // Custom 4x4 degree ring: Thick's own degree glyph is too heavy and its
-    // outline rasterises badly with antialiasing off.
-    const degreeX = tempX + tempAdvance + 1;
+    const degreeX = tempX + tempAdvance;
     const degreeY = tempBaseline - 10;
-    const degreePixels = ['.##.', '#..#', '#..#', '.##.'];
+    const degreePixels = ['.###.', '##.##', '##.##', '.###.'];
     for (let row = 0; row < degreePixels.length; row++) {
       for (let col = 0; col < degreePixels[row].length; col++) {
         if (degreePixels[row][col] === '#') {

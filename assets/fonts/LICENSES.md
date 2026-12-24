@@ -14,6 +14,7 @@ project's licence does not override.
 | `PetMe1282Y.ttf` | Rebecca G. Bettencourt / Kreative Software | Kreative Software Relay Fonts Free Use 1.2f |
 | `Boxy-Bold.ttf` | william.thompsonj (FontStruct) | Creative Commons Attribution 3.0 |
 | `retro-pixel-thick.ttf` | TakWolf | SIL Open Font License 1.1 |
+| `Sergamon.ttf` | Sergio García Mondaray / Sergamon Contributors | SIL Open Font License 1.1 |
 
 Berkelium and Pet Me are pixel recreations of the GEOS/BSW and Commodore
 character generators, from <https://www.kreativekorp.com/software/fonts/retro/>.
@@ -30,6 +31,10 @@ strings are embedded in the font file.
 [TakWolf/retro-pixel-font](https://github.com/TakWolf/retro-pixel-font) release
 `2026.09.18`, licensed SIL OFL 1.1. The license text is next to it in
 `retro-pixel-thick-OFL.txt`.
+
+`Sergamon.ttf` comes from [sgmonda/sergamon](https://github.com/sgmonda/sergamon)
+release `v2.2.3`, licensed SIL OFL 1.1. The license text is next to it in
+`sergamon-OFL.txt`.
 
 The 3x4 bitmap glyph data in `src/core/nanofont3x4.js` comes from
 [Michaelangel007/nanofont3x4](https://github.com/Michaelangel007/nanofont3x4)
